@@ -79,10 +79,10 @@ final class Settings {
     /// Global shortcut that toggles drawing mode.
     var shortcut: Shortcut {
         get {
-            guard let key = defaults.string(forKey: Key.shortcutKeyEquivalent), !key.isEmpty else { return .default }
-            return Shortcut(keyCode: UInt32(defaults.integer(forKey: Key.shortcutKeyCode)),
-                            modifiers: UInt32(defaults.integer(forKey: Key.shortcutModifiers)),
-                            keyEquivalent: key)
+            guard let key = defaults.string(forKey: Key.shortcutKeyEquivalent), !key.isEmpty,
+                  let keyCode = UInt32(exactly: defaults.integer(forKey: Key.shortcutKeyCode)),
+                  let modifiers = UInt32(exactly: defaults.integer(forKey: Key.shortcutModifiers)) else { return .default }
+            return Shortcut(keyCode: keyCode, modifiers: modifiers, keyEquivalent: key)
         }
         set {
             defaults.set(Int(newValue.keyCode), forKey: Key.shortcutKeyCode)
@@ -121,7 +121,10 @@ final class Settings {
     }
 
     var loupeDiameter: CGFloat {
-        get { CGFloat(defaults.double(forKey: Key.loupeDiameter)) }
+        get {
+            let v = CGFloat(defaults.double(forKey: Key.loupeDiameter))
+            return Self.loupeSizes.contains { $0.diameter == v } ? v : Self.loupeSizes[1].diameter
+        }
         set { defaults.set(Double(newValue), forKey: Key.loupeDiameter) }
     }
 

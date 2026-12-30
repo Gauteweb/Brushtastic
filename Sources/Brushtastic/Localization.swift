@@ -33,6 +33,7 @@ struct L10n {
     let shortcutHint: String
     let shortcutNeedsModifier: String
     let shortcutRejected: String
+    let shortcutReserved: String
     let reset: String
     let moreOptions: String
 
@@ -103,6 +104,7 @@ struct L10n {
         shortcutHint: "Klikk på hurtigtasten og trykk den nye kombinasjonen. Esc avbryter. Åpne Brushtastic på nytt for å vise dette vinduet når menylinjeikonet er skjult.",
         shortcutNeedsModifier: "Bruk minst én av ⌘, ⌃ eller ⌥ (eller en funksjonstast).",
         shortcutRejected: "macOS avviste hurtigtasten. Den kan være i bruk av systemet.",
+        shortcutReserved: "Hurtigtasten brukes allerede til lupen eller musepekeren i Brushtastic.",
         reset: "Tilbakestill",
         moreOptions: "Flere valg…",
         toolFreehand: "Frihånd",
@@ -168,6 +170,7 @@ struct L10n {
         shortcutHint: "Click the shortcut, then press the new combination. Esc cancels. Open Brushtastic again to show this window when the menu bar icon is hidden.",
         shortcutNeedsModifier: "Use at least one of ⌘, ⌃ or ⌥ (or a function key).",
         shortcutRejected: "macOS rejected the shortcut. The system may already use it.",
+        shortcutReserved: "Brushtastic already uses this shortcut for the loupe or the pointer.",
         reset: "Reset",
         moreOptions: "More Options…",
         toolFreehand: "Freehand",

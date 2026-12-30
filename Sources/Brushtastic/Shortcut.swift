@@ -23,6 +23,13 @@ struct Shortcut: Equatable {
                                   modifiers: UInt32(controlKey | optionKey),
                                   keyEquivalent: "p")
 
+    /// Fixed shortcuts that cannot be used for drawing.
+    static let reserved = [loupe, loupeZoom, pointer]
+
+    var isReserved: Bool {
+        Self.reserved.contains { $0.keyCode == keyCode && $0.modifiers == modifiers }
+    }
+
     private static let namedKeys: [Int: String] = [
         kVK_Space: "Space", kVK_Return: "↩", kVK_Tab: "⇥", kVK_Delete: "⌫", kVK_ForwardDelete: "⌦",
         kVK_LeftArrow: "←", kVK_RightArrow: "→", kVK_UpArrow: "↑", kVK_DownArrow: "↓",

@@ -54,7 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         rebuildPanels()
 
         if !registerHotKey(Settings.shared.shortcut) {
-            NSLog("Brushtastic: could not register \(Settings.shared.shortcut.label) (already in use?)")
+            NSLog("%@", "Brushtastic: could not register \(Settings.shared.shortcut.label) (already in use?)")
         }
         registerLoupeHotKey()
         registerPointerHotKey()
@@ -114,10 +114,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     self.hotKey = nil
                     self.loupeHotKey = nil
                     self.pointerHotKey = nil
+                    self.loupeZoomHotKey = nil
                 } else {
                     _ = self.registerHotKey(Settings.shared.shortcut)
                     self.registerLoupeHotKey()
                     self.registerPointerHotKey()
+                    self.updateLoupeUI()
                 }
             }
             controller.toggleLaunchAtLogin = { [weak self] in self?.toggleLaunchAtLogin() }
@@ -135,7 +137,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.toggleLoupe()
         }
         if loupeHotKey == nil {
-            NSLog("Brushtastic: could not register \(shortcut.label) (already in use?)")
+            NSLog("%@", "Brushtastic: could not register \(shortcut.label) (already in use?)")
         }
     }
 
@@ -165,16 +167,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             loupeZoomHotKey = HotKey(id: 3, keyCode: shortcut.keyCode, modifiers: shortcut.modifiers) {
                 Settings.shared.selectNextLoupeZoom()
             }
+            if loupeZoomHotKey == nil {
+                NSLog("%@", "Brushtastic: could not register \(shortcut.label) (already in use?)")
+            }
         }
     }
 
     private func loupeFailed(_ error: Error) {
         updateLoupeUI()
-        // Ended by the user from the screen recording item in the menu bar.
-        if (error as? SCStreamError)?.code == .userStopped { return }
-        NSLog("Brushtastic: loupe capture failed: \(error)")
+        // Ended by the user from the screen recording item in the menu bar, or by macOS (-3821).
+        let code = (error as NSError).code
+        if code == SCStreamError.Code.userStopped.rawValue || code == -3821 { return }
+        NSLog("%@", "Brushtastic: loupe capture failed: \(error)")
         let alert = NSAlert()
         alert.messageText = L.loupeError
+        // The overlay sits above the alert and captures the mouse while drawing.
+        setDrawing(false)
         alert.informativeText = error.localizedDescription
         NSApp.activate(ignoringOtherApps: true)
         alert.runModal()
@@ -223,7 +231,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.togglePointer()
         }
         if pointerHotKey == nil {
-            NSLog("Brushtastic: could not register \(shortcut.label) (already in use?)")
+            NSLog("%@", "Brushtastic: could not register \(shortcut.label) (already in use?)")
         }
     }
 
@@ -276,6 +284,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func screensChanged() {
         rebuildPanels()
         loupe.restart()
+        updateLoupeUI()
     }
 
     @objc private func spaceChanged() {
@@ -562,6 +571,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Første gang viser macOS sin egen forespørsel; senere forklarer vi hva som må gjøres.
     private func requestScreenAccess(then action: () -> Void) {
+        // The overlay sits above the prompts and captures the mouse while drawing.
+        setDrawing(false)
         if !askedForScreenAccess {
             askedForScreenAccess = true
             if CGRequestScreenCaptureAccess() { action() }

@@ -18,6 +18,8 @@ final class Loupe: NSObject, SCStreamOutput, SCStreamDelegate {
     private var pixelBuffer: CVPixelBuffer?
     /// Incremented on every start and stop, so an outdated asynchronous start can be discarded.
     private var generation = 0
+    /// Set while a failed capture is being restarted, until the next frame arrives.
+    private var retrying = false
 
     func start() {
         guard !isActive, let screen = NSScreen.underMouse else { return }
@@ -28,6 +30,7 @@ final class Loupe: NSObject, SCStreamOutput, SCStreamDelegate {
     func stop() {
         guard isActive else { return }
         isActive = false
+        retrying = false
         detach()
         panel.orderOut(nil)
     }
@@ -75,9 +78,30 @@ final class Loupe: NSObject, SCStreamOutput, SCStreamDelegate {
         lensView.clear()
     }
 
+    /// Display sleep, lock and unplugging can end the capture, so other errors get one restart.
     private func fail(_ error: Error) {
-        stop()
-        onFailure?(error)
+        let code = (error as NSError).domain == SCStreamErrorDomain ? (error as NSError).code : 0
+        let final = [SCStreamError.Code.userDeclined.rawValue, SCStreamError.Code.userStopped.rawValue].contains(code)
+        guard !final, !retrying else {
+            stop()
+            onFailure?(error)
+            return
+        }
+        retrying = true
+        detach()
+        scheduleRetry()
+    }
+
+    private func scheduleRetry() {
+        let expected = generation
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            guard let self, self.isActive, self.generation == expected else { return }
+            guard let screen = NSScreen.underMouse, let id = screen.displayID, CGDisplayIsAsleep(id) == 0 else {
+                self.scheduleRetry()
+                return
+            }
+            self.attach(to: screen)
+        }
     }
 
     @objc private func tick() {
@@ -106,6 +130,8 @@ final class Loupe: NSObject, SCStreamOutput, SCStreamDelegate {
         config.height = Int((screen.frame.height * scale).rounded())
         config.captureResolution = .best
         config.minimumFrameInterval = CMTime(value: 1, timescale: 60)
+        // The default is 8 full-size frames. One is on display, so two are left for the stream.
+        config.queueDepth = 3
         // The real pointer is drawn above the lens.
         config.showsCursor = false
         let stream = SCStream(filter: filter, configuration: config, delegate: self)
@@ -117,15 +143,13 @@ final class Loupe: NSObject, SCStreamOutput, SCStreamDelegate {
     /// from the list for a moment. Capturing without excluding it would show the lens inside itself.
     @MainActor
     private func shareableContent(for screen: NSScreen) async throws -> (SCDisplay, [SCWindow]) {
+        let followers = Set(NSApp.windows.filter { $0 is FollowerPanel && $0.isVisible }.map { CGWindowID($0.windowNumber) })
         for _ in 0..<10 {
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+            let windows = content.windows.filter { followers.contains($0.windowID) }
             if let display = content.displays.first(where: { $0.displayID == screen.displayID }),
-               content.windows.contains(where: { $0.windowID == CGWindowID(panel.windowNumber) }) {
-                let followers = content.windows.filter {
-                    $0.owningApplication?.processID == ProcessInfo.processInfo.processIdentifier
-                        && $0.windowLayer > NSWindow.Level.screenSaver.rawValue
-                }
-                return (display, followers)
+               windows.count == followers.count {
+                return (display, windows)
             }
             try await Task.sleep(nanoseconds: 50_000_000)
         }
@@ -137,6 +161,7 @@ final class Loupe: NSObject, SCStreamOutput, SCStreamDelegate {
         guard stream === self.stream, let buffer = sampleBuffer.imageBuffer,
               let surface = CVPixelBufferGetIOSurface(buffer)?.takeUnretainedValue() else { return }
         lensView.show(surface)
+        retrying = false
         pixelBuffer = buffer
     }
 
@@ -189,6 +214,7 @@ private final class LensView: NSView {
     private let clip = CALayer()
     private let content = CALayer()
     private let ring = CALayer()
+    private var placement: (bounds: CGRect, center: CGPoint, diameter: CGFloat, zoom: CGFloat)?
 
     init() {
         super.init(frame: .zero)
@@ -213,6 +239,9 @@ private final class LensView: NSView {
     /// Moves the lens. The point under the mouse is magnified in place, so a click hits what the
     /// lens shows at the pointer, also along the screen edges.
     func update(center: CGPoint, diameter: CGFloat, zoom: CGFloat) {
+        let new = (bounds: bounds, center: center, diameter: diameter, zoom: zoom)
+        if let placement, placement == new { return }
+        placement = new
         withoutAnimation {
             let circle = CGRect(x: 0, y: 0, width: diameter, height: diameter)
             lens.bounds = circle

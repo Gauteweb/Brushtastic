@@ -137,6 +137,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func save(_ shortcut: Shortcut) {
+        if shortcut.isReserved {
+            hintLabel.stringValue = L.shortcutReserved
+            return
+        }
         hintLabel.stringValue = applyShortcut(shortcut) ? L.shortcutHint : L.shortcutRejected
         showSavedShortcut()
     }

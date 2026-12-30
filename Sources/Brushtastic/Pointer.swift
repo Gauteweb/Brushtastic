@@ -84,6 +84,7 @@ final class PointerView: NSView {
     private let dot = CALayer()
     private let core = CALayer()
     private var points: [(position: CGPoint, time: CFTimeInterval)] = []
+    private var drawn: (position: CGPoint, style: Pointer.Style, dot: CGFloat, color: NSColor)?
 
     init() {
         super.init(frame: .zero)
@@ -103,7 +104,17 @@ final class PointerView: NSView {
 
     func update(at position: CGPoint, time: CFTimeInterval, style: Pointer.Style, size: PointerSize, color: NSColor) {
         points.removeAll { time - $0.time > Self.trailDuration }
-        if points.last?.position != position { points.append((position, time)) }
+        let new = (position: position, style: style, dot: size.dot, color: color)
+        let hadTrail = trail.path?.isEmpty == false
+        if let drawn {
+            if points.isEmpty, !hadTrail, drawn == new { return }
+            if drawn.position != position {
+                // The trail starts where the pointer was resting.
+                if points.isEmpty { points.append((drawn.position, time)) }
+                points.append((position, time))
+            }
+        }
+        drawn = new
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -161,6 +172,7 @@ final class PointerView: NSView {
 
     func clear() {
         points = []
+        drawn = nil
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         trail.path = nil

@@ -31,6 +31,8 @@ final class Stroke {
             minY = min(minY, p.y); maxY = max(maxY, p.y)
         }
         var r = CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+        // The arrowhead extends past the end point.
+        if tool == .arrow { r = r.insetBy(dx: -Self.arrowHeadLength(width: width), dy: -Self.arrowHeadLength(width: width)) }
         if constrained, tool != .freehand {
             // Låst figur kan gå litt utenfor punktene; ta med hele kvadratet rundt startpunktet.
             let side = max(r.width, r.height)
@@ -38,6 +40,8 @@ final class Stroke {
         }
         return r.insetBy(dx: -width, dy: -width)
     }
+
+    static func arrowHeadLength(width: CGFloat) -> CGFloat { max(14, width * 3.5) }
 
     /// Er figuren så liten at den bare var et klikk? (Gjelder ikke frihånd, der et klikk gir en prikk.)
     var isNegligibleShape: Bool {
@@ -99,6 +103,14 @@ final class StrokeStore {
             current.finishedAt = now
             startTimerIfNeeded()
         }
+        onChange?()
+    }
+
+    /// Removes the most recent stroke, including one that is still being drawn.
+    func undo() {
+        guard let last = strokes.popLast() else { return }
+        if last === current { current = nil }
+        if strokes.isEmpty { stopTimer() }
         onChange?()
     }
 

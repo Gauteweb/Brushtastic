@@ -40,6 +40,9 @@ struct L10n {
     let toolEllipse: String
     let toolRectangle: String
     let toolLine: String
+    let toolArrow: String
+    let toolUndo: String
+    let undoLast: String
 
     let colorRed: String
     let colorYellow: String
@@ -77,7 +80,7 @@ struct L10n {
         launchAtLoginPending: "Start ved innlogging (venter på godkjenning)",
         launchAtLoginError: "Kunne ikke endre oppstart ved innlogging",
         hintExit: { "Esc eller \($0) avslutter · høyreklikk visker" },
-        hintShift: "Hold ⇧ for perfekt sirkel/kvadrat og 45° strek",
+        hintShift: "Hold ⇧ for perfekt sirkel/kvadrat og 45° strek/pil",
         quit: "Avslutt Brushtastic",
         settings: "Innstillinger…",
         settingsTitle: "Brushtastic-innstillinger",
@@ -92,6 +95,9 @@ struct L10n {
         toolEllipse: "Sirkel",
         toolRectangle: "Firkant",
         toolLine: "Rett strek",
+        toolArrow: "Pil",
+        toolUndo: "Angre",
+        undoLast: "Angre siste strek",
         colorRed: "Rød",
         colorYellow: "Gul",
         colorGreen: "Grønn",
@@ -126,7 +132,7 @@ struct L10n {
         launchAtLoginPending: "Launch at Login (awaiting approval)",
         launchAtLoginError: "Could not change Launch at Login",
         hintExit: { "Esc or \($0) exits · right-click clears" },
-        hintShift: "Hold ⇧ for perfect circle/square and 45° lines",
+        hintShift: "Hold ⇧ for perfect circle/square and 45° lines/arrows",
         quit: "Quit Brushtastic",
         settings: "Settings…",
         settingsTitle: "Brushtastic Settings",
@@ -141,6 +147,9 @@ struct L10n {
         toolEllipse: "Circle",
         toolRectangle: "Rectangle",
         toolLine: "Straight Line",
+        toolArrow: "Arrow",
+        toolUndo: "Undo",
+        undoLast: "Undo Last Stroke",
         colorRed: "Red",
         colorYellow: "Yellow",
         colorGreen: "Green",

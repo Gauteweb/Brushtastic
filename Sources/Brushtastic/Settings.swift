@@ -107,6 +107,21 @@ final class Settings {
     }
 
     var color: NSColor { Self.colors[colorIndex].color }
+    var colorName: String { Self.colors[colorIndex].name }
+
+    private var lineWidthIndex: Int { Self.lineWidths.firstIndex { $0.width == lineWidth } ?? 0 }
+    var lineWidthName: String { Self.lineWidths[lineWidthIndex].name }
+
+    /// Selects the next color, wrapping around. The toolbar redraws on the notification.
+    func selectNextColor() {
+        colorIndex = (colorIndex + 1) % Self.colors.count
+        NotificationCenter.default.post(name: .brushtasticToolChanged, object: nil)
+    }
+
+    func selectNextLineWidth() {
+        lineWidth = Self.lineWidths[(lineWidthIndex + 1) % Self.lineWidths.count].width
+        NotificationCenter.default.post(name: .brushtasticToolChanged, object: nil)
+    }
 
     var lineWidth: CGFloat {
         get { CGFloat(defaults.double(forKey: Key.lineWidth)) }

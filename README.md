@@ -23,7 +23,7 @@ in your way.
 - **Click-through when off** — mouse clicks go straight to the apps underneath.
 - **Strokes fade out automatically** — after 3 seconds by default, adjustable from 0.5 to 10 seconds.
   Drag the slider all the way to the right and strokes **never** fade.
-- **Four tools**, switched with the number keys while drawing (`5` takes a screenshot):
+- **Five tools**, switched with the number keys while drawing (`5` takes a screenshot):
 
   | Key | Tool          | With ⇧ Shift held              |
   | --- | ------------- | ------------------------------ |
@@ -31,10 +31,13 @@ in your way.
   | `2` | Circle        | Perfect circle                 |
   | `3` | Rectangle     | Perfect square                 |
   | `4` | Straight line | Snaps to 45° angles            |
+  | `6` | Arrow         | Snaps to 45° angles            |
 
 - **Multiple displays** — a single stroke can cross from one screen to the next.
 - **Colors, line widths and transparency** — red, yellow, green, blue, pink, white or black; thin,
-  medium or thick; 0 %, 25 %, 50 % or 75 % transparent (handy as a highlighter).
+  medium or thick; 0 %, 25 %, 50 % or 75 % transparent (handy as a highlighter). While drawing,
+  `C` switches to the next color and `W` to the next line width; the toolbar shows both.
+- **Undo** — `Z` or ⌘Z removes the last stroke.
 - **Screenshot of a selection** — press `5` while drawing, or choose **Take Screenshot of
   Selection…** in the menu, then drag out part of the screen. The image, strokes included, is
   copied to the clipboard. Strokes stop fading while you choose the area.
@@ -51,7 +54,9 @@ in your way.
 | Action                         | How                                         |
 | ------------------------------ | ------------------------------------------- |
 | Start / stop drawing           | ⌃⌥D, or **Start Drawing** in the menu bar   |
-| Choose a tool                  | `1`, `2`, `3` or `4` while drawing          |
+| Choose a tool                  | `1`, `2`, `3`, `4` or `6` while drawing     |
+| Next color / next line width   | `C` / `W` while drawing                     |
+| Undo the last stroke           | `Z` or ⌘Z while drawing, or **Undo Last Stroke** |
 | Constrain shape / line angle   | Hold ⇧ Shift while dragging                 |
 | Clear everything               | Right-click while drawing, or **Clear All** |
 | Exit drawing mode              | `Esc` or ⌃⌥D                                |

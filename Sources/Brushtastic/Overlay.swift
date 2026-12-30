@@ -185,7 +185,7 @@ final class OverlayView: NSView {
         }
         if drawingMode,
            event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
-           let chars = event.charactersIgnoringModifiers {
+           let chars = event.charactersIgnoringModifiers?.lowercased() {
             if let tool = Tool(key: chars) {
                 if store.current != nil { store.end() }
                 Settings.shared.tool = tool
@@ -196,8 +196,25 @@ final class OverlayView: NSView {
                 NotificationCenter.default.post(name: .brushtasticTakeScreenshot, object: nil)
                 return
             }
+            switch chars {
+            case Tool.colorKey: Settings.shared.selectNextColor(); return
+            case Tool.widthKey: Settings.shared.selectNextLineWidth(); return
+            case Tool.undoKey: store.undo(); return
+            default: break
+            }
         }
         super.keyDown(with: event)
+    }
+
+    /// ⌘Z removes the last stroke, like the plain Z key.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if drawingMode,
+           event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command,
+           event.charactersIgnoringModifiers?.lowercased() == Tool.undoKey {
+            store.undo()
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
     }
 
     // MARK: Rendering
@@ -232,6 +249,7 @@ final class OverlayView: NSView {
 
             let local = stroke.points.map { CGPoint(x: $0.x - origin.x, y: $0.y - origin.y) }
             let path = Self.path(for: stroke.tool, points: local, constrained: stroke.constrained)
+            if stroke.tool == .arrow { Self.appendArrowHead(to: path, length: Stroke.arrowHeadLength(width: stroke.width)) }
             path.lineWidth = stroke.width
             path.lineCapStyle = .round
             path.lineJoinStyle = .round
@@ -281,16 +299,25 @@ final class OverlayView: NSView {
         let font = NSFont.systemFont(ofSize: 13, weight: .medium)
         let keyFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
 
-        struct Segment { let key: NSAttributedString; let label: NSAttributedString; let selected: Bool; let width: CGFloat }
+        struct Segment {
+            let key: NSAttributedString; let label: NSAttributedString; let selected: Bool
+            let swatch: NSColor?; let width: CGFloat
+        }
+        let swatchWidth: CGFloat = 16
         // Verktøyene, pluss skjermbilde på tast 5 (en handling, aldri «valgt»).
-        let entries = Tool.allCases.map { (key: $0.key, name: $0.name, selected: $0 == current) }
-            + [(key: Tool.screenshotKey, name: L.toolScreenshot, selected: false)]
-        let segments: [Segment] = entries.map { entry in
+        // After them: the current color and line width, and undo, each with the key that changes it.
+        let entries: [(key: String, name: String, selected: Bool, swatch: NSColor?)] =
+            Tool.allCases.map { (key: $0.key, name: $0.name, selected: $0 == current, swatch: nil) }
+            + [(key: Tool.screenshotKey, name: L.toolScreenshot, selected: false, swatch: nil)]
+            + [(key: Tool.colorKey, name: Settings.shared.colorName, selected: false, swatch: Settings.shared.color),
+               (key: Tool.widthKey, name: Settings.shared.lineWidthName, selected: false, swatch: nil),
+               (key: Tool.undoKey, name: L.toolUndo, selected: false, swatch: nil)]
+        let segments: [Segment] = entries.sorted { $0.key < $1.key }.map { entry in
             let color: NSColor = entry.selected ? .white : NSColor.white.withAlphaComponent(0.75)
-            let key = NSAttributedString(string: entry.key, attributes: [.font: keyFont, .foregroundColor: color])
+            let key = NSAttributedString(string: entry.key.uppercased(), attributes: [.font: keyFont, .foregroundColor: color])
             let label = NSAttributedString(string: entry.name, attributes: [.font: font, .foregroundColor: color])
-            return Segment(key: key, label: label, selected: entry.selected,
-                           width: 10 + 18 + 6 + ceil(label.size().width) + 12)
+            return Segment(key: key, label: label, selected: entry.selected, swatch: entry.swatch,
+                           width: 10 + 18 + 6 + (entry.swatch == nil ? 0 : swatchWidth) + ceil(label.size().width) + 12)
         }
 
         let height: CGFloat = 32
@@ -329,8 +356,18 @@ final class OverlayView: NSView {
             let ks = seg.key.size()
             seg.key.draw(at: CGPoint(x: keyBox.midX - ks.width / 2, y: keyBox.midY - ks.height / 2))
 
+            var labelX = keyBox.maxX + 6
+            if let swatch = seg.swatch {
+                let dot = NSBezierPath(ovalIn: CGRect(x: labelX, y: segRect.midY - 5.5, width: 11, height: 11))
+                swatch.setFill()
+                dot.fill()
+                NSColor.white.withAlphaComponent(0.6).setStroke()
+                dot.lineWidth = 1
+                dot.stroke()
+                labelX += swatchWidth
+            }
             let ls = seg.label.size()
-            seg.label.draw(at: CGPoint(x: keyBox.maxX + 6, y: segRect.midY - ls.height / 2))
+            seg.label.draw(at: CGPoint(x: labelX, y: segRect.midY - ls.height / 2))
             x += seg.width
         }
     }
@@ -345,13 +382,31 @@ final class OverlayView: NSView {
             guard points.count == 2 else { return NSBezierPath() }
             let rect = shapeRect(from: points[0], to: points[1], square: constrained)
             return tool == .ellipse ? NSBezierPath(ovalIn: rect) : NSBezierPath(rect: rect)
-        case .line:
+        case .line, .arrow:
             guard points.count == 2 else { return NSBezierPath() }
             let end = constrained ? snapped45(from: points[0], to: points[1]) : points[1]
             let path = NSBezierPath()
             path.move(to: points[0])
             path.line(to: end)
             return path
+        }
+    }
+
+    /// Adds the two head strokes at the end of a line path. They are part of the same path,
+    /// so a translucent arrow is stroked in one operation like every other shape.
+    private static func appendArrowHead(to path: NSBezierPath, length: CGFloat) {
+        guard path.elementCount == 2 else { return }
+        var points = [NSPoint](repeating: .zero, count: 3)
+        path.element(at: 0, associatedPoints: &points)
+        let start = points[0]
+        path.element(at: 1, associatedPoints: &points)
+        let end = points[0]
+        guard hypot(end.x - start.x, end.y - start.y) > 0 else { return }
+        let angle = atan2(end.y - start.y, end.x - start.x)
+        for side in [-1.0, 1.0] {
+            let a = angle + .pi + side * .pi / 7
+            path.move(to: CGPoint(x: end.x + cos(a) * length, y: end.y + sin(a) * length))
+            path.line(to: end)
         }
     }
 

@@ -175,6 +175,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         clear.target = self
         menu.addItem(clear)
 
+        let undo = NSMenuItem(title: L.undoLast, action: #selector(undoLast), keyEquivalent: Tool.undoKey)
+        undo.keyEquivalentModifierMask = []
+        undo.target = self
+        menu.addItem(undo)
+
         let screenshot = NSMenuItem(title: L.takeScreenshot, action: #selector(takeScreenshot), keyEquivalent: Tool.screenshotKey)
         screenshot.keyEquivalentModifierMask = []
         screenshot.target = self
@@ -343,6 +348,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func clearAll() {
         store.clear()
+    }
+
+    @objc private func undoLast() {
+        store.undo()
     }
 
     // MARK: Skjermbilde

@@ -6,9 +6,15 @@ enum Tool: Int, CaseIterable {
     case ellipse = 2
     case rectangle = 3
     case line = 4
+    // 5 is the screenshot key, and a saved value of 5 still means the pre-1.1.1 straight line.
+    case arrow = 6
 
     /// Tasten som tar skjermbilde av et utsnitt mens tegnemodus er på.
     static let screenshotKey = "5"
+    /// Keys that switch to the next color or line width, and remove the last stroke, while drawing.
+    static let colorKey = "c"
+    static let widthKey = "w"
+    static let undoKey = "z"
 
     /// Tasten som velger verktøyet.
     var key: String { String(rawValue) }
@@ -19,6 +25,7 @@ enum Tool: Int, CaseIterable {
         case .ellipse: return L.toolEllipse
         case .rectangle: return L.toolRectangle
         case .line: return L.toolLine
+        case .arrow: return L.toolArrow
         }
     }
 

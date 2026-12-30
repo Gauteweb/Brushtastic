@@ -5,7 +5,12 @@
 <h1 align="center">Brushtastic</h1>
 
 <p align="center">
-  Draw temporary annotations anywhere on your Mac screen — they fade away on their own.
+  Draw temporary annotations anywhere on your Mac screen — they fade away on their own.<br>
+  Zoom in on the details with a live loupe.
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/drawing.png" width="840" alt="Drawing mode over a sample window: toolbar at the top, with an arrow, a circle, a rectangle and a freehand line">
 </p>
 
 ---
@@ -13,9 +18,12 @@
 Brushtastic is a tiny macOS menu bar app for presentations, screen sharing, demos and recordings.
 Press a global shortcut, draw on top of everything, and the strokes disappear by themselves a few
 seconds later. When drawing mode is off, the overlay is completely click-through, so it never gets
-in your way.
+in your way. A loupe that follows the mouse enlarges part of the screen while you keep using the app
+underneath.
 
 ## Features
+
+### Drawing
 
 - **Global shortcut ⌃⌥D** (Control + Option + D) toggles drawing mode from any app. Change it under
   **Settings…**.
@@ -41,18 +49,36 @@ in your way.
 - **Screenshot of a selection** — press `5` while drawing, or choose **Take Screenshot of
   Selection…** in the menu, then drag out part of the screen. The image, strokes included, is
   copied to the clipboard. Strokes stop fading while you choose the area.
-- **Loupe** — ⌃⌥L shows a round magnifier that follows the mouse, with live content. It is
-  click-through, so the app underneath can be used as normal during a demo. ⌃⌥Z switches between
-  2×, 3× and 4×; the size is set under **Loupe Options** in the menu. Works with and without drawing mode.
+
+### Loupe
+
+<p align="center">
+  <img src="docs/screenshots/loupe.png" width="640" alt="Round loupe enlarging part of a table in a sample window">
+</p>
+
+- **Follows the mouse** — ⌃⌥L shows or hides a round magnifier with live content.
+- **Click-through** — keep clicking, scrolling and typing in the app underneath during a demo. The
+  spot under the pointer is enlarged in place, so you click what you see.
+- **Three zoom levels** — ⌃⌥Z switches between 2×, 3× and 4×.
+- **Three sizes** — small, medium or large, under **Loupe Options** in the menu.
+- **Works with and without drawing mode** — press `L` while drawing.
+
+### App
+
 - **Launch at login** — a checkbox under **Settings…**.
 - **No Dock icon** — lives only in the menu bar. If the menu bar icon is hidden (behind the notch,
   or by a menu bar manager), open Brushtastic again while it is running to get the settings window.
 - **Norwegian and English** — shown in Norwegian when macOS's preferred language is Norwegian
   (Bokmål, Nynorsk or "Norsk"), otherwise English.
 - **No special permissions for drawing** — the shortcut does not require Accessibility access.
-  Screenshots and the loupe need Screen Recording access (macOS asks the first time).
+  Screenshots and the loupe need Screen Recording access (macOS asks the first time). macOS
+  calls it "Screen & System Audio Recording", but Brushtastic does not record audio.
 
 ## Usage
+
+<p align="center">
+  <img src="docs/screenshots/menu-settings.png" width="840" alt="The menu, its Drawing Options and Loupe Options submenus, and the Settings window">
+</p>
 
 | Action                         | How                                         |
 | ------------------------------ | ------------------------------------------- |
@@ -128,7 +154,8 @@ open build/Brushtastic.app
 
 `build.sh` compiles the app with `swiftc`, builds the app icon from `AppIcon.png`, assembles
 `build/Brushtastic.app` and signs it ad hoc. macOS then asks for Screen Recording access again
-after every build; set `SIGN_IDENTITY` to a code signing certificate to avoid that. The version number is set at the top of `build.sh`.
+after every build; set `SIGN_IDENTITY` to a code signing certificate to avoid that.
+The version number is set at the top of `build.sh`.
 
 After changing `ikon.svg`, run `./make-icon.sh` to regenerate `AppIcon.png` and commit both.
 `Package.swift` is included so the project can be opened in Xcode or built with `swift build`
@@ -156,6 +183,7 @@ during development.
 | `make-icon.sh`                          | Renders `AppIcon.png` from `ikon.svg`                    |
 | `ikon.svg`                              | App icon source                                          |
 | `AppIcon.png`                           | Rendered app icon used by `build.sh`                     |
+| `docs/screenshots/`                     | Images used in this README                               |
 
 ## Known limitations
 

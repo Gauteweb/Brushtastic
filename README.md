@@ -41,13 +41,16 @@ in your way.
 - **Screenshot of a selection** — press `5` while drawing, or choose **Take Screenshot of
   Selection…** in the menu, then drag out part of the screen. The image, strokes included, is
   copied to the clipboard. Strokes stop fading while you choose the area.
-- **Launch at login** — one click in the menu.
+- **Loupe** — ⌃⌥L shows a round magnifier that follows the mouse, with live content. It is
+  click-through, so the app underneath can be used as normal during a demo. ⌃⌥Z switches between
+  2×, 3× and 4×; the size is set under **Loupe Options** in the menu. Works with and without drawing mode.
+- **Launch at login** — a checkbox under **Settings…**.
 - **No Dock icon** — lives only in the menu bar. If the menu bar icon is hidden (behind the notch,
   or by a menu bar manager), open Brushtastic again while it is running to get the settings window.
 - **Norwegian and English** — shown in Norwegian when macOS's preferred language is Norwegian
   (Bokmål, Nynorsk or "Norsk"), otherwise English.
 - **No special permissions for drawing** — the shortcut does not require Accessibility access.
-  Screenshots need Screen Recording access (macOS asks the first time).
+  Screenshots and the loupe need Screen Recording access (macOS asks the first time).
 
 ## Usage
 
@@ -61,7 +64,9 @@ in your way.
 | Clear everything               | Right-click while drawing, or **Clear All** |
 | Exit drawing mode              | `Esc` or ⌃⌥D                                |
 | Screenshot to clipboard        | `5` while drawing, or **Take Screenshot of Selection…**; drag, `Esc` cancels |
-| Change fade-out delay          | Slider in the menu bar menu                 |
+| Show / hide the loupe          | ⌃⌥L, `L` while drawing, or **Show Loupe**   |
+| Next loupe zoom level          | ⌃⌥Z while the loupe is showing              |
+| Change fade-out delay          | Slider under **Drawing Options** in the menu |
 | Change the global shortcut     | **Settings…** in the menu, click the shortcut, press the new keys |
 | Reach the menu without the icon | Open Brushtastic again, then **More Options…** |
 
@@ -97,7 +102,7 @@ brew uninstall brushtastic
 ```
 
 > After `brew upgrade`, quit Brushtastic and open it again. If you use **Launch at Login**, turn
-> it off and on again in the menu so it points to the new version.
+> it off and on again in **Settings…** so it points to the new version.
 
 ### Download
 
@@ -122,7 +127,8 @@ open build/Brushtastic.app
 ```
 
 `build.sh` compiles the app with `swiftc`, builds the app icon from `AppIcon.png`, assembles
-`build/Brushtastic.app` and signs it ad hoc. The version number is set at the top of `build.sh`.
+`build/Brushtastic.app` and signs it ad hoc. macOS then asks for Screen Recording access again
+after every build; set `SIGN_IDENTITY` to a code signing certificate to avoid that. The version number is set at the top of `build.sh`.
 
 After changing `ikon.svg`, run `./make-icon.sh` to regenerate `AppIcon.png` and commit both.
 `Package.swift` is included so the project can be opened in Xcode or built with `swift build`
@@ -139,6 +145,7 @@ during development.
 | `Sources/Brushtastic/Overlay.swift`     | Transparent per-screen overlay, input, rendering         |
 | `Sources/Brushtastic/StrokeStore.swift` | Strokes and shapes, fade-out animation                   |
 | `Sources/Brushtastic/Tool.swift`        | Drawing tools                                            |
+| `Sources/Brushtastic/Loupe.swift`       | Live magnifier that follows the mouse                    |
 | `Sources/Brushtastic/StatusIcon.swift`  | Menu bar icon, drawn from the `ikon.svg` motif            |
 | `Sources/Brushtastic/HotKey.swift`      | Global shortcut (Carbon `RegisterEventHotKey`)           |
 | `Sources/Brushtastic/Shortcut.swift`    | Shortcut value: key, modifiers, display label            |
@@ -152,6 +159,7 @@ during development.
 
 ## Known limitations
 
+- The loupe shortcuts ⌃⌥L and ⌃⌥Z cannot be changed. The loupe is also available from the menu.
 - The downloadable app is signed ad hoc and not notarized, so Gatekeeper asks for confirmation on
   first launch. Installing with Homebrew avoids this.
 - The downloadable app is for Apple silicon only. On an Intel Mac, install with Homebrew or build

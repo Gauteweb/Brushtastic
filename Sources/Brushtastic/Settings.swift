@@ -15,6 +15,8 @@ final class Settings {
         static let lineWidth = "lineWidth"
         static let tool = "tool"
         static let transparency = "transparency"
+        static let loupeZoom = "loupeZoom"
+        static let loupeDiameter = "loupeDiameter"
         static let shortcutKeyCode = "shortcutKeyCode"
         static let shortcutModifiers = "shortcutModifiers"
         static let shortcutKeyEquivalent = "shortcutKeyEquivalent"
@@ -39,12 +41,22 @@ final class Settings {
     /// Valgbare gjennomsiktigheter i prosent (0 = helt dekkende).
     static let transparencies: [Int] = [0, 25, 50, 75]
 
+    static let loupeZooms: [Int] = [2, 3, 4]
+
+    static let loupeSizes: [(name: String, diameter: CGFloat)] = [
+        (L.sizeSmall, 260),
+        (L.sizeMedium, 400),
+        (L.sizeLarge, 600),
+    ]
+
     private init() {
         defaults.register(defaults: [
             Key.fadeDelay: 3.0,
             Key.colorIndex: 0,
             Key.lineWidth: 6.0,
             Key.transparency: 0,
+            Key.loupeZoom: 2,
+            Key.loupeDiameter: 400.0,
         ])
     }
 
@@ -61,6 +73,25 @@ final class Settings {
             defaults.set(Int(newValue.modifiers), forKey: Key.shortcutModifiers)
             defaults.set(newValue.keyEquivalent, forKey: Key.shortcutKeyEquivalent)
         }
+    }
+
+    var loupeZoom: Int {
+        get {
+            let v = defaults.integer(forKey: Key.loupeZoom)
+            return Self.loupeZooms.contains(v) ? v : Self.loupeZooms[0]
+        }
+        set { defaults.set(newValue, forKey: Key.loupeZoom) }
+    }
+
+    /// Selects the next zoom level, wrapping around.
+    func selectNextLoupeZoom() {
+        let index = Self.loupeZooms.firstIndex(of: loupeZoom) ?? 0
+        loupeZoom = Self.loupeZooms[(index + 1) % Self.loupeZooms.count]
+    }
+
+    var loupeDiameter: CGFloat {
+        get { CGFloat(defaults.double(forKey: Key.loupeDiameter)) }
+        set { defaults.set(Double(newValue), forKey: Key.loupeDiameter) }
     }
 
     /// Gjennomsiktighet for nye streker, i prosent.

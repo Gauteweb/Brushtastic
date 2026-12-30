@@ -12,6 +12,12 @@ struct Shortcut: Equatable {
     static let `default` = Shortcut(keyCode: UInt32(kVK_ANSI_D),
                                     modifiers: UInt32(controlKey | optionKey),
                                     keyEquivalent: "d")
+    static let loupe = Shortcut(keyCode: UInt32(kVK_ANSI_L),
+                                modifiers: UInt32(controlKey | optionKey),
+                                keyEquivalent: "l")
+    static let loupeZoom = Shortcut(keyCode: UInt32(kVK_ANSI_Z),
+                                    modifiers: UInt32(controlKey | optionKey),
+                                    keyEquivalent: "z")
 
     private static let namedKeys: [Int: String] = [
         kVK_Space: "Space", kVK_Return: "↩", kVK_Tab: "⇥", kVK_Delete: "⌫", kVK_ForwardDelete: "⌦",
@@ -45,8 +51,9 @@ struct Shortcut: Equatable {
         if flags.contains(.shift) { carbon |= shiftKey }
         let code = Int(event.keyCode)
         let strongModifier = carbon & (cmdKey | optionKey | controlKey) != 0
+        // `charactersIgnoringModifiers` still applies Shift, which gives "!" for Shift-1.
         guard strongModifier || Self.functionKeys.contains(code),
-              let chars = event.charactersIgnoringModifiers?.lowercased(), !chars.isEmpty else { return nil }
+              let chars = event.characters(byApplyingModifiers: [])?.lowercased(), !chars.isEmpty else { return nil }
         self.init(keyCode: UInt32(code), modifiers: UInt32(carbon), keyEquivalent: chars)
     }
 

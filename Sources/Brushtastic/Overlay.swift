@@ -80,6 +80,8 @@ final class OverlayView: NSView {
     private let store: StrokeStore
     private let selection: ScreenshotSelection
     var drawingMode = false { didSet { modeChanged() } }
+    /// The loupe is showing; the toolbar marks its key as selected.
+    var loupeActive = false { didSet { needsDisplay = true } }
     /// Brukeren velger utsnitt til skjermbilde.
     var selecting = false { didSet { modeChanged() } }
 
@@ -200,6 +202,7 @@ final class OverlayView: NSView {
             case Tool.colorKey: Settings.shared.selectNextColor(); return
             case Tool.widthKey: Settings.shared.selectNextLineWidth(); return
             case Tool.undoKey: store.undo(); return
+            case Tool.loupeKey: NotificationCenter.default.post(name: .brushtasticToggleLoupe, object: nil); return
             default: break
             }
         }
@@ -305,13 +308,14 @@ final class OverlayView: NSView {
         }
         let swatchWidth: CGFloat = 16
         // Verktøyene, pluss skjermbilde på tast 5 (en handling, aldri «valgt»).
-        // After them: the current color and line width, and undo, each with the key that changes it.
+        // After them: the current color and line width, undo and the loupe, each with its key.
         let entries: [(key: String, name: String, selected: Bool, swatch: NSColor?)] =
             Tool.allCases.map { (key: $0.key, name: $0.name, selected: $0 == current, swatch: nil) }
             + [(key: Tool.screenshotKey, name: L.toolScreenshot, selected: false, swatch: nil)]
             + [(key: Tool.colorKey, name: Settings.shared.colorName, selected: false, swatch: Settings.shared.color),
                (key: Tool.widthKey, name: Settings.shared.lineWidthName, selected: false, swatch: nil),
-               (key: Tool.undoKey, name: L.toolUndo, selected: false, swatch: nil)]
+               (key: Tool.undoKey, name: L.toolUndo, selected: false, swatch: nil),
+               (key: Tool.loupeKey, name: L.loupe, selected: loupeActive, swatch: nil)]
         let segments: [Segment] = entries.sorted { $0.key < $1.key }.map { entry in
             let color: NSColor = entry.selected ? .white : NSColor.white.withAlphaComponent(0.75)
             let key = NSAttributedString(string: entry.key.uppercased(), attributes: [.font: keyFont, .foregroundColor: color])

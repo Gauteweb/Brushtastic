@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import ScreenCaptureKit
 import ServiceManagement
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
@@ -14,13 +15,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Har vi allerede bedt macOS om tilgang til skjermopptak i denne økten?
     private var askedForScreenAccess = false
     private let selection = ScreenshotSelection()
+    private let loupe = Loupe()
+    private var loupeHotKey: HotKey?
+    /// Registered only while the loupe is showing, so the combination is free for other apps otherwise.
+    private var loupeZoomHotKey: HotKey?
+    private var loupeBeforeCapture = false
 
     private var toggleItem: NSMenuItem!
-    private var loginItem: NSMenuItem!
     private let toolMenu = NSMenu()
     private let colorMenu = NSMenu()
     private let widthMenu = NSMenu()
     private let transparencyMenu = NSMenu()
+    private let loupeMenu = NSMenu()
+    private var loupeItem: NSMenuItem!
     private var delayLabel: NSTextField!
     private var delaySlider: NSSlider!
     private var exitHintItem: NSMenuItem!
@@ -36,12 +43,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         selection.onFinish = { [weak self] rect, screen in self?.capture(rect, on: screen) }
         selection.onCancel = { [weak self] in self?.finishScreenshot() }
 
+        loupe.onFailure = { [weak self] in self?.loupeFailed($0) }
+
         setupStatusItem()
         rebuildPanels()
 
         if !registerHotKey(Settings.shared.shortcut) {
             NSLog("Brushtastic: could not register \(Settings.shared.shortcut.label) (already in use?)")
         }
+        registerLoupeHotKey()
 
         NotificationCenter.default.addObserver(self, selector: #selector(screensChanged),
                                                name: NSApplication.didChangeScreenParametersNotification,
@@ -50,6 +60,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                                name: .brushtasticExitDrawing, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(takeScreenshot),
                                                name: .brushtasticTakeScreenshot, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(toggleLoupe),
+                                               name: .brushtasticToggleLoupe, object: nil)
         // Når brukeren bytter Space, sørg for at panelene fortsatt ligger øverst.
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(spaceChanged),
                                                           name: NSWorkspace.activeSpaceDidChangeNotification,
@@ -68,7 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func registerHotKey(_ shortcut: Shortcut) -> Bool {
         // Release the old registration first; the same combination cannot be registered twice.
         hotKey = nil
-        hotKey = HotKey(keyCode: shortcut.keyCode, modifiers: shortcut.modifiers) { [weak self] in
+        hotKey = HotKey(id: 1, keyCode: shortcut.keyCode, modifiers: shortcut.modifiers) { [weak self] in
             self?.toggleDrawing()
         }
         return hotKey != nil
@@ -92,17 +104,114 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             controller.applyShortcut = { [weak self] in self?.applyShortcut($0) ?? false }
             controller.recordingChanged = { [weak self] recording in
                 guard let self else { return }
-                if recording { self.hotKey = nil } else { _ = self.registerHotKey(Settings.shared.shortcut) }
+                if recording {
+                    self.hotKey = nil
+                    self.loupeHotKey = nil
+                } else {
+                    _ = self.registerHotKey(Settings.shared.shortcut)
+                    self.registerLoupeHotKey()
+                }
             }
+            controller.toggleLaunchAtLogin = { [weak self] in self?.toggleLaunchAtLogin() }
             settingsWindow = controller
         }
+        updateLoginItemState()
         settingsWindow?.show()
+    }
+
+    // MARK: Loupe
+
+    private func registerLoupeHotKey() {
+        let shortcut = Shortcut.loupe
+        loupeHotKey = HotKey(id: 2, keyCode: shortcut.keyCode, modifiers: shortcut.modifiers) { [weak self] in
+            self?.toggleLoupe()
+        }
+        if loupeHotKey == nil {
+            NSLog("Brushtastic: could not register \(shortcut.label) (already in use?)")
+        }
+    }
+
+    @objc private func toggleLoupe() {
+        guard !capturing else { return }
+        if loupe.isActive {
+            setLoupe(false)
+        } else if CGPreflightScreenCaptureAccess() {
+            setLoupe(true)
+        } else {
+            requestScreenAccess { [weak self] in self?.toggleLoupe() }
+        }
+    }
+
+    private func setLoupe(_ on: Bool) {
+        if on { loupe.start() } else { loupe.stop() }
+        updateLoupeUI()
+    }
+
+    private func updateLoupeUI() {
+        let active = loupe.isActive
+        panels.forEach { $0.overlayView.loupeActive = active }
+        if !active {
+            loupeZoomHotKey = nil
+        } else if loupeZoomHotKey == nil {
+            let shortcut = Shortcut.loupeZoom
+            loupeZoomHotKey = HotKey(id: 3, keyCode: shortcut.keyCode, modifiers: shortcut.modifiers) {
+                Settings.shared.selectNextLoupeZoom()
+            }
+        }
+    }
+
+    private func loupeFailed(_ error: Error) {
+        updateLoupeUI()
+        // Ended by the user from the screen recording item in the menu bar.
+        if (error as? SCStreamError)?.code == .userStopped { return }
+        NSLog("Brushtastic: loupe capture failed: \(error)")
+        let alert = NSAlert()
+        alert.messageText = L.loupeError
+        alert.informativeText = error.localizedDescription
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
+    }
+
+    @objc private func nextLoupeZoom() {
+        Settings.shared.selectNextLoupeZoom()
+    }
+
+    @objc private func loupeZoomChosen(_ sender: NSMenuItem) {
+        Settings.shared.loupeZoom = sender.tag
+    }
+
+    @objc private func loupeSizeChosen(_ sender: NSMenuItem) {
+        Settings.shared.loupeDiameter = CGFloat(sender.tag)
+    }
+
+    private func makeLoupeMenuItem() -> NSMenuItem {
+        let item = makeItem(L.loupeOptions, symbol: "slider.horizontal.3", action: nil)
+        for zoom in Settings.loupeZooms {
+            let mi = NSMenuItem(title: "\(zoom)×", action: #selector(loupeZoomChosen(_:)), keyEquivalent: "")
+            mi.target = self
+            mi.tag = zoom
+            loupeMenu.addItem(mi)
+        }
+        let next = NSMenuItem(title: L.nextZoom, action: #selector(nextLoupeZoom), keyEquivalent: Shortcut.loupeZoom.keyEquivalent)
+        next.keyEquivalentModifierMask = Shortcut.loupeZoom.modifierFlags
+        next.target = self
+        loupeMenu.addItem(next)
+        loupeMenu.addItem(.separator())
+        for size in Settings.loupeSizes {
+            let mi = NSMenuItem(title: size.name, action: #selector(loupeSizeChosen(_:)), keyEquivalent: "")
+            mi.target = self
+            mi.tag = Int(size.diameter)
+            loupeMenu.addItem(mi)
+        }
+        item.submenu = loupeMenu
+        return item
     }
 
     // MARK: Skjermer og Spaces
 
     @objc private func screensChanged() {
         rebuildPanels()
+        loupe.restart()
     }
 
     @objc private func spaceChanged() {
@@ -116,6 +225,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panels = NSScreen.screens.map { screen in
             let p = OverlayPanel(screen: screen, store: store, selection: selection)
             p.setDrawingMode(drawing)
+            p.overlayView.loupeActive = loupe.isActive
             p.orderFrontRegardless()
             return p
         }
@@ -167,60 +277,62 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let menu = NSMenu()
         menu.delegate = self
 
-        toggleItem = NSMenuItem(title: L.startDrawing, action: #selector(toggleFromMenu), keyEquivalent: "")
-        toggleItem.target = self
+        toggleItem = makeItem(L.startDrawing, symbol: "pencil.tip", action: #selector(toggleFromMenu))
+        loupeItem = makeItem(L.showLoupe, symbol: "magnifyingglass", action: #selector(toggleLoupe))
+        loupeItem.keyEquivalent = Shortcut.loupe.keyEquivalent
+        loupeItem.keyEquivalentModifierMask = Shortcut.loupe.modifierFlags
         menu.addItem(toggleItem)
-
-        let clear = NSMenuItem(title: L.clearAll, action: #selector(clearAll), keyEquivalent: "")
-        clear.target = self
-        menu.addItem(clear)
-
-        let undo = NSMenuItem(title: L.undoLast, action: #selector(undoLast), keyEquivalent: Tool.undoKey)
-        undo.keyEquivalentModifierMask = []
-        undo.target = self
-        menu.addItem(undo)
-
-        let screenshot = NSMenuItem(title: L.takeScreenshot, action: #selector(takeScreenshot), keyEquivalent: Tool.screenshotKey)
-        screenshot.keyEquivalentModifierMask = []
-        screenshot.target = self
-        menu.addItem(screenshot)
+        menu.addItem(loupeItem)
+        menu.addItem(makeItem(L.takeScreenshot, symbol: "camera.viewfinder", action: #selector(takeScreenshot)))
 
         menu.addItem(.separator())
-        menu.addItem(makeDelayItem())
+        menu.addItem(makeItem(L.undoLast, symbol: "arrow.uturn.backward", action: #selector(undoLast)))
+        menu.addItem(makeItem(L.clearAll, symbol: "eraser", action: #selector(clearAll)))
 
         menu.addItem(.separator())
-        menu.addItem(makeToolMenuItem())
-        menu.addItem(makeColorMenuItem())
-        menu.addItem(makeWidthMenuItem())
-        menu.addItem(makeTransparencyMenuItem())
+        menu.addItem(makeDrawingOptionsItem())
+        menu.addItem(makeLoupeMenuItem())
 
         menu.addItem(.separator())
-        loginItem = NSMenuItem(title: L.launchAtLogin, action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
-        loginItem.target = self
-        menu.addItem(loginItem)
-        let settings = NSMenuItem(title: L.settings, action: #selector(showSettings), keyEquivalent: ",")
-        settings.target = self
+        let settings = makeItem(L.settings, symbol: "gearshape", action: #selector(showSettings))
+        settings.keyEquivalent = ","
         menu.addItem(settings)
-
-        menu.addItem(.separator())
-        exitHintItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
-        exitHintItem.isEnabled = false
-        menu.addItem(exitHintItem)
-        let shiftHint = NSMenuItem(title: L.hintShift, action: nil, keyEquivalent: "")
-        shiftHint.isEnabled = false
-        menu.addItem(shiftHint)
-
-        menu.addItem(.separator())
-        let info = Bundle.main.infoDictionary
-        let version = info?["CFBundleShortVersionString"] as? String ?? "dev"
-        let about = NSMenuItem(title: "Brushtastic \(version)", action: nil, keyEquivalent: "")
-        about.isEnabled = false
-        menu.addItem(about)
-        menu.addItem(NSMenuItem(title: L.quit, action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        let quit = makeItem(L.quit, symbol: "xmark.rectangle", action: #selector(NSApplication.terminate(_:)))
+        quit.target = NSApp
+        quit.keyEquivalent = "q"
+        menu.addItem(quit)
 
         statusItem.menu = menu
         updateStatusUI()
         updateShortcutUI()
+    }
+
+    private func makeItem(_ title: String, symbol: String, action: Selector?) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        item.target = self
+        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        return item
+    }
+
+    private func makeDrawingOptionsItem() -> NSMenuItem {
+        let options = NSMenu()
+        options.addItem(makeToolMenuItem())
+        options.addItem(makeColorMenuItem())
+        options.addItem(makeWidthMenuItem())
+        options.addItem(makeTransparencyMenuItem())
+        options.addItem(.separator())
+        options.addItem(makeDelayItem())
+        options.addItem(.separator())
+        exitHintItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+        exitHintItem.isEnabled = false
+        options.addItem(exitHintItem)
+        let shiftHint = NSMenuItem(title: L.hintShift, action: nil, keyEquivalent: "")
+        shiftHint.isEnabled = false
+        options.addItem(shiftHint)
+
+        let item = makeItem(L.drawingOptions, symbol: "paintpalette", action: nil)
+        item.submenu = options
+        return item
     }
 
     private func updateShortcutUI() {
@@ -361,10 +473,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func takeScreenshot() {
         guard !capturing else { return }
         guard CGPreflightScreenCaptureAccess() else {
-            requestScreenAccess()
+            requestScreenAccess { [weak self] in self?.takeScreenshot() }
             return
         }
         capturing = true
+        // The lens follows the mouse and would cover the area being selected.
+        loupeBeforeCapture = loupe.isActive
+        setLoupe(false)
         drawingBeforeCapture = drawing
         store.pauseFading()
         // Tegnemodus av: tonet bakgrunn, ramme og verktøylinje skal ikke med i bildet.
@@ -375,10 +490,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// Første gang viser macOS sin egen forespørsel; senere forklarer vi hva som må gjøres.
-    private func requestScreenAccess() {
+    private func requestScreenAccess(then action: () -> Void) {
         if !askedForScreenAccess {
             askedForScreenAccess = true
-            if CGRequestScreenCaptureAccess() { takeScreenshot() }
+            if CGRequestScreenCaptureAccess() { action() }
             return
         }
         let alert = NSAlert()
@@ -389,6 +504,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.activate(ignoringOtherApps: true)
         if alert.runModal() == .alertFirstButtonReturn,
            let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+            // Adds the app to the list in System Settings if the entry was removed.
+            _ = CGRequestScreenCaptureAccess()
             NSWorkspace.shared.open(url)
         }
     }
@@ -422,11 +539,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         selection.reset()
         store.resumeFading()
         if drawingBeforeCapture { setDrawing(true) }
+        if loupeBeforeCapture { setLoupe(true) }
     }
 
     // MARK: Start ved innlogging
 
-    @objc private func toggleLaunchAtLogin() {
+    private func toggleLaunchAtLogin() {
         let service = SMAppService.mainApp
         do {
             if service.status == .enabled || service.status == .requiresApproval {
@@ -451,20 +569,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func updateLoginItemState() {
         switch SMAppService.mainApp.status {
-        case .enabled:
-            loginItem.state = .on
-            loginItem.title = L.launchAtLogin
-        case .requiresApproval:
-            loginItem.state = .mixed
-            loginItem.title = L.launchAtLoginPending
-        default:
-            loginItem.state = .off
-            loginItem.title = L.launchAtLogin
+        case .enabled: settingsWindow?.showLaunchAtLogin(.on, title: L.launchAtLogin)
+        case .requiresApproval: settingsWindow?.showLaunchAtLogin(.mixed, title: L.launchAtLoginPending)
+        default: settingsWindow?.showLaunchAtLogin(.off, title: L.launchAtLogin)
         }
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
-        updateLoginItemState()
+        loupeItem.state = loupe.isActive ? .on : .off
+        loupeMenu.items.forEach {
+            guard $0.tag != 0 else { return }
+            $0.state = [Settings.shared.loupeZoom, Int(Settings.shared.loupeDiameter)].contains($0.tag) ? .on : .off
+        }
         delaySlider.doubleValue = Settings.shared.fadeDelaySliderValue
         updateDelayLabel()
         toolMenu.items.forEach { $0.state = $0.tag == Settings.shared.tool.rawValue ? .on : .off }

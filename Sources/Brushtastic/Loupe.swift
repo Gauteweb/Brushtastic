@@ -1,0 +1,241 @@
+import AppKit
+import ScreenCaptureKit
+
+/// Round magnifier that follows the mouse. It is click-through, so the app underneath stays usable.
+/// The whole display is streamed with ScreenCaptureKit and only the layers move with the mouse,
+/// so the lens follows the pointer without waiting for a new frame.
+final class Loupe: NSObject, SCStreamOutput, SCStreamDelegate {
+    private(set) var isActive = false
+    /// Called when the capture fails or macOS ends it. The loupe is already closed at that point.
+    var onFailure: ((Error) -> Void)?
+
+    private let panel = LoupePanel()
+    private var screen: NSScreen?
+    private var stream: SCStream?
+    private var displayLink: CADisplayLink?
+    /// Keeps the frame on display out of the stream's buffer pool.
+    private var pixelBuffer: CVPixelBuffer?
+    /// Incremented on every start and stop, so an outdated asynchronous start can be discarded.
+    private var generation = 0
+
+    func start() {
+        guard !isActive, let screen = Self.screenUnderMouse else { return }
+        isActive = true
+        attach(to: screen)
+    }
+
+    func stop() {
+        guard isActive else { return }
+        isActive = false
+        detach()
+        panel.orderOut(nil)
+    }
+
+    /// Starts over after a change in the display configuration.
+    func restart() {
+        guard isActive else { return }
+        stop()
+        start()
+    }
+
+    private static var screenUnderMouse: NSScreen? {
+        let mouse = NSEvent.mouseLocation
+        return NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
+    }
+
+    private func attach(to screen: NSScreen) {
+        detach()
+        self.screen = screen
+        panel.lensView.isHidden = true
+        panel.setFrame(screen.frame, display: true)
+        panel.orderFrontRegardless()
+
+        let link = panel.lensView.displayLink(target: self, selector: #selector(tick))
+        link.add(to: .main, forMode: .common)
+        displayLink = link
+
+        let expected = generation
+        Task { @MainActor in
+            do {
+                let stream = try await self.makeStream(for: screen)
+                guard self.generation == expected else { return }
+                self.stream = stream
+                try await stream.startCapture()
+                if self.generation != expected { try? await stream.stopCapture() }
+            } catch {
+                guard self.generation == expected else { return }
+                self.fail(error)
+            }
+        }
+    }
+
+    private func detach() {
+        generation += 1
+        displayLink?.invalidate()
+        displayLink = nil
+        if let stream { Task { try? await stream.stopCapture() } }
+        stream = nil
+        pixelBuffer = nil
+        panel.lensView.clear()
+    }
+
+    private func fail(_ error: Error) {
+        stop()
+        onFailure?(error)
+    }
+
+    @objc private func tick() {
+        guard let target = Self.screenUnderMouse, let screen else { return }
+        if target.displayID != screen.displayID {
+            attach(to: target)
+            return
+        }
+        if panel.frame != target.frame { panel.setFrame(target.frame, display: true) }
+        let mouse = NSEvent.mouseLocation
+        panel.lensView.update(center: CGPoint(x: mouse.x - target.frame.minX, y: mouse.y - target.frame.minY),
+                              diameter: Settings.shared.loupeDiameter,
+                              zoom: CGFloat(Settings.shared.loupeZoom))
+    }
+
+    // MARK: Capture
+
+    @MainActor
+    private func makeStream(for screen: NSScreen) async throws -> SCStream {
+        let (display, window) = try await shareableContent(for: screen)
+        // Only this filter leaves the lens out. Screen sharing and recording in other apps include it.
+        let filter = SCContentFilter(display: display, excludingWindows: [window])
+        let config = SCStreamConfiguration()
+        let scale = CGFloat(filter.pointPixelScale)
+        config.width = Int((screen.frame.width * scale).rounded())
+        config.height = Int((screen.frame.height * scale).rounded())
+        config.captureResolution = .best
+        config.minimumFrameInterval = CMTime(value: 1, timescale: 60)
+        // The real pointer is drawn above the lens.
+        config.showsCursor = false
+        let stream = SCStream(filter: filter, configuration: config, delegate: self)
+        try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: .main)
+        return stream
+    }
+
+    /// The display and the loupe's own window. A window that was just ordered front can be missing
+    /// from the list for a moment. Capturing without excluding it would show the lens inside itself.
+    @MainActor
+    private func shareableContent(for screen: NSScreen) async throws -> (SCDisplay, SCWindow) {
+        for _ in 0..<10 {
+            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+            if let display = content.displays.first(where: { $0.displayID == screen.displayID }),
+               let window = content.windows.first(where: { $0.windowID == CGWindowID(panel.windowNumber) }) {
+                return (display, window)
+            }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        throw Screenshotter.Failure(errorDescription: "Display not available for capture")
+    }
+
+    func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
+        // Idle and blank frames have no image; the previous one stays on display.
+        guard stream === self.stream, let buffer = sampleBuffer.imageBuffer,
+              let surface = CVPixelBufferGetIOSurface(buffer)?.takeUnretainedValue() else { return }
+        panel.lensView.show(surface)
+        pixelBuffer = buffer
+    }
+
+    func stream(_ stream: SCStream, didStopWithError error: Error) {
+        DispatchQueue.main.async {
+            guard stream === self.stream else { return }
+            self.fail(error)
+        }
+    }
+}
+
+/// Transparent, click-through panel above the drawing overlay. Covers one screen.
+private final class LoupePanel: NSPanel {
+    let lensView = LensView()
+
+    init() {
+        super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+                   backing: .buffered, defer: false)
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = false
+        level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        isReleasedWhenClosed = false
+        hidesOnDeactivate = false
+        isMovable = false
+        ignoresMouseEvents = true
+        let container = NSView()
+        contentView = container
+        lensView.frame = container.bounds
+        lensView.autoresizingMask = [.width, .height]
+        container.addSubview(lensView)
+    }
+
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        frameRect
+    }
+}
+
+private final class LensView: NSView {
+    private let lens = CALayer()
+    private let clip = CALayer()
+    private let content = CALayer()
+    private let ring = CALayer()
+
+    init() {
+        super.init(frame: .zero)
+        layer = CALayer()
+        wantsLayer = true
+        clip.masksToBounds = true
+        clip.backgroundColor = NSColor.black.cgColor
+        content.contentsGravity = .resize
+        ring.borderWidth = 3
+        ring.borderColor = NSColor.white.cgColor
+        lens.shadowOpacity = 0.5
+        lens.shadowRadius = 12
+        lens.shadowOffset = CGSize(width: 0, height: -4)
+        clip.addSublayer(content)
+        lens.addSublayer(clip)
+        lens.addSublayer(ring)
+        layer?.addSublayer(lens)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    /// Moves the lens. The point under the mouse is magnified in place, so a click hits what the
+    /// lens shows at the pointer, also along the screen edges.
+    func update(center: CGPoint, diameter: CGFloat, zoom: CGFloat) {
+        withoutAnimation {
+            let circle = CGRect(x: 0, y: 0, width: diameter, height: diameter)
+            lens.bounds = circle
+            lens.position = center
+            lens.shadowPath = CGPath(ellipseIn: circle, transform: nil)
+            for layer in [clip, ring] {
+                layer.frame = circle
+                layer.cornerRadius = diameter / 2
+            }
+            content.frame = CGRect(x: diameter / 2 - center.x * zoom, y: diameter / 2 - center.y * zoom,
+                                   width: bounds.width * zoom, height: bounds.height * zoom)
+        }
+    }
+
+    func show(_ surface: IOSurfaceRef) {
+        withoutAnimation { content.contents = surface }
+        isHidden = false
+    }
+
+    func clear() {
+        isHidden = true
+        withoutAnimation { content.contents = nil }
+    }
+
+    private func withoutAnimation(_ body: () -> Void) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        body()
+        CATransaction.commit()
+    }
+}

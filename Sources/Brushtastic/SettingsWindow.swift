@@ -9,7 +9,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     /// unregistered in between, otherwise pressing the current combination never reaches this window.
     var recordingChanged: (Bool) -> Void = { _ in }
 
+    var toggleLaunchAtLogin: () -> Void = {}
+
     private let optionsMenu: NSMenu
+    private let loginButton = NSButton(checkboxWithTitle: L.launchAtLogin, target: nil, action: nil)
     private let shortcutButton = NSButton(title: "", target: nil, action: nil)
     private let hintLabel = NSTextField(wrappingLabelWithString: L.shortcutHint)
     private var keyMonitor: Any?
@@ -51,17 +54,39 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         let more = NSButton(title: L.moreOptions, target: self, action: #selector(showOptionsMenu(_:)))
         more.bezelStyle = .rounded
 
-        let stack = NSStackView(views: [row, hintLabel, more])
+        loginButton.target = self
+        loginButton.action = #selector(loginClicked)
+
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"
+        let versionLabel = NSTextField(labelWithString: "Brushtastic \(version)")
+        versionLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        versionLabel.textColor = .secondaryLabelColor
+        let footer = NSStackView(views: [more, versionLabel])
+        footer.spacing = 12
+
+        let stack = NSStackView(views: [row, hintLabel, loginButton, footer])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 12
         stack.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 20, right: 20)
+        // The fitting size leaves out the right inset, so the width is set here: 340 of text plus insets.
+        stack.widthAnchor.constraint(equalToConstant: 380).isActive = true
         return stack
     }
 
     func show() {
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
+    }
+
+    func showLaunchAtLogin(_ state: NSControl.StateValue, title: String) {
+        loginButton.allowsMixedState = state == .mixed
+        loginButton.state = state
+        loginButton.title = title
+    }
+
+    @objc private func loginClicked() {
+        toggleLaunchAtLogin()
     }
 
     private func showSavedShortcut() {

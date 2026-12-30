@@ -51,7 +51,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-codesign --force --sign - "$APP" >/dev/null 2>&1
+# Ad hoc by default. macOS ties the Screen Recording permission to the signature, and an ad hoc
+# signature changes on every build. Set SIGN_IDENTITY to a certificate to keep the permission.
+codesign --force --sign "${SIGN_IDENTITY:--}" "$APP"
 # Ask Finder/Dock to refresh the icon cache for the app.
 touch "$APP"
 echo "Built $APP (version $VERSION)"

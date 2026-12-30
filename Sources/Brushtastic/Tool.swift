@@ -15,6 +15,8 @@ enum Tool: Int, CaseIterable {
     static let colorKey = "c"
     static let widthKey = "w"
     static let undoKey = "z"
+    /// Key that shows or hides the loupe while drawing.
+    static let loupeKey = "l"
 
     /// Tasten som velger verktøyet.
     var key: String { String(rawValue) }
@@ -40,4 +42,6 @@ extension Notification.Name {
     static let brushtasticToolChanged = Notification.Name("BrushtasticToolChanged")
     /// Sendes når brukeren trykker 5 i tegnemodus.
     static let brushtasticTakeScreenshot = Notification.Name("BrushtasticTakeScreenshot")
+    /// Posted when L is pressed in drawing mode.
+    static let brushtasticToggleLoupe = Notification.Name("BrushtasticToggleLoupe")
 }

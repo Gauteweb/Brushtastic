@@ -6,7 +6,7 @@
 
 <p align="center">
   Draw temporary annotations anywhere on your Mac screen — they fade away on their own.<br>
-  Zoom in on the details with a live loupe.
+  Zoom in on the details with a live loupe, and point things out with a laser pointer.
 </p>
 
 <p align="center">
@@ -19,7 +19,7 @@ Brushtastic is a tiny macOS menu bar app for presentations, screen sharing, demo
 Press a global shortcut, draw on top of everything, and the strokes disappear by themselves a few
 seconds later. When drawing mode is off, the overlay is completely click-through, so it never gets
 in your way. A loupe that follows the mouse enlarges part of the screen while you keep using the app
-underneath.
+underneath, and a laser dot or halo makes the pointer easy to follow.
 
 ## Features
 
@@ -63,6 +63,18 @@ underneath.
 - **Three sizes** — small, medium or large, under **Loupe Options** in the menu.
 - **Works with and without drawing mode** — press `L` while drawing.
 
+### Pointer highlight
+
+<p align="center">
+  <img src="docs/screenshots/pointer.png" width="840" alt="Left: laser dot with a fading trail. Right: halo around the pointer with a ring from a click">
+</p>
+
+- **Two styles** — ⌃⌥P turns on a laser dot with a short trail, or a halo around the pointer.
+- **Visible clicks** — every click shows an expanding ring.
+- **Click-through** — the app underneath works as normal, and no extra permission is needed.
+- **Your color and size** — uses the drawing color. Style and size are under **Pointer Options** in
+  the menu.
+
 ### App
 
 - **Launch at login** — a checkbox under **Settings…**.
@@ -77,7 +89,7 @@ underneath.
 ## Usage
 
 <p align="center">
-  <img src="docs/screenshots/menu-settings.png" width="840" alt="The menu, its Drawing Options and Loupe Options submenus, and the Settings window">
+  <img src="docs/screenshots/menu-settings.png" width="840" alt="The menu, its Drawing Options, Loupe Options and Pointer Options submenus, and the Settings window">
 </p>
 
 | Action                         | How                                         |
@@ -92,6 +104,7 @@ underneath.
 | Screenshot to clipboard        | `5` while drawing, or **Take Screenshot of Selection…**; drag, `Esc` cancels |
 | Show / hide the loupe          | ⌃⌥L, `L` while drawing, or **Show Loupe**   |
 | Next loupe zoom level          | ⌃⌥Z while the loupe is showing              |
+| Highlight the pointer on / off | ⌃⌥P, or **Highlight Pointer**               |
 | Change fade-out delay          | Slider under **Drawing Options** in the menu |
 | Change the global shortcut     | **Settings…** in the menu, click the shortcut, press the new keys |
 | Reach the menu without the icon | Open Brushtastic again, then **More Options…** |
@@ -173,6 +186,7 @@ during development.
 | `Sources/Brushtastic/StrokeStore.swift` | Strokes and shapes, fade-out animation                   |
 | `Sources/Brushtastic/Tool.swift`        | Drawing tools                                            |
 | `Sources/Brushtastic/Loupe.swift`       | Live magnifier that follows the mouse                    |
+| `Sources/Brushtastic/Pointer.swift`     | Laser dot and halo that follow the mouse                 |
 | `Sources/Brushtastic/StatusIcon.swift`  | Menu bar icon, drawn from the `ikon.svg` motif            |
 | `Sources/Brushtastic/HotKey.swift`      | Global shortcut (Carbon `RegisterEventHotKey`)           |
 | `Sources/Brushtastic/Shortcut.swift`    | Shortcut value: key, modifiers, display label            |
@@ -187,7 +201,8 @@ during development.
 
 ## Known limitations
 
-- The loupe shortcuts ⌃⌥L and ⌃⌥Z cannot be changed. The loupe is also available from the menu.
+- The shortcuts for the loupe (⌃⌥L, ⌃⌥Z) and the pointer highlight (⌃⌥P) cannot be changed. Both are
+  also available from the menu.
 - The downloadable app is signed ad hoc and not notarized, so Gatekeeper asks for confirmation on
   first launch. Installing with Homebrew avoids this.
 - The downloadable app is for Apple silicon only. On an Intel Mac, install with Homebrew or build

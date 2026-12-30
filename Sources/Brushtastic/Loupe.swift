@@ -9,7 +9,8 @@ final class Loupe: NSObject, SCStreamOutput, SCStreamDelegate {
     /// Called when the capture fails or macOS ends it. The loupe is already closed at that point.
     var onFailure: ((Error) -> Void)?
 
-    private let panel = LoupePanel()
+    private let lensView = LensView()
+    private lazy var panel = FollowerPanel(content: lensView, levelOffset: 1)
     private var screen: NSScreen?
     private var stream: SCStream?
     private var displayLink: CADisplayLink?
@@ -19,7 +20,7 @@ final class Loupe: NSObject, SCStreamOutput, SCStreamDelegate {
     private var generation = 0
 
     func start() {
-        guard !isActive, let screen = Self.screenUnderMouse else { return }
+        guard !isActive, let screen = NSScreen.underMouse else { return }
         isActive = true
         attach(to: screen)
     }
@@ -38,19 +39,14 @@ final class Loupe: NSObject, SCStreamOutput, SCStreamDelegate {
         start()
     }
 
-    private static var screenUnderMouse: NSScreen? {
-        let mouse = NSEvent.mouseLocation
-        return NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
-    }
-
     private func attach(to screen: NSScreen) {
         detach()
         self.screen = screen
-        panel.lensView.isHidden = true
+        lensView.isHidden = true
         panel.setFrame(screen.frame, display: true)
         panel.orderFrontRegardless()
 
-        let link = panel.lensView.displayLink(target: self, selector: #selector(tick))
+        let link = lensView.displayLink(target: self, selector: #selector(tick))
         link.add(to: .main, forMode: .common)
         displayLink = link
 
@@ -76,7 +72,7 @@ final class Loupe: NSObject, SCStreamOutput, SCStreamDelegate {
         if let stream { Task { try? await stream.stopCapture() } }
         stream = nil
         pixelBuffer = nil
-        panel.lensView.clear()
+        lensView.clear()
     }
 
     private func fail(_ error: Error) {
@@ -85,25 +81,25 @@ final class Loupe: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     @objc private func tick() {
-        guard let target = Self.screenUnderMouse, let screen else { return }
+        guard let target = NSScreen.underMouse, let screen else { return }
         if target.displayID != screen.displayID {
             attach(to: target)
             return
         }
         if panel.frame != target.frame { panel.setFrame(target.frame, display: true) }
         let mouse = NSEvent.mouseLocation
-        panel.lensView.update(center: CGPoint(x: mouse.x - target.frame.minX, y: mouse.y - target.frame.minY),
-                              diameter: Settings.shared.loupeDiameter,
-                              zoom: CGFloat(Settings.shared.loupeZoom))
+        lensView.update(center: CGPoint(x: mouse.x - target.frame.minX, y: mouse.y - target.frame.minY),
+                        diameter: Settings.shared.loupeDiameter,
+                        zoom: CGFloat(Settings.shared.loupeZoom))
     }
 
     // MARK: Capture
 
     @MainActor
     private func makeStream(for screen: NSScreen) async throws -> SCStream {
-        let (display, window) = try await shareableContent(for: screen)
-        // Only this filter leaves the lens out. Screen sharing and recording in other apps include it.
-        let filter = SCContentFilter(display: display, excludingWindows: [window])
+        let (display, windows) = try await shareableContent(for: screen)
+        // Only this filter leaves the lens and the pointer effect out. Screen sharing and recording in other apps include it.
+        let filter = SCContentFilter(display: display, excludingWindows: windows)
         let config = SCStreamConfiguration()
         let scale = CGFloat(filter.pointPixelScale)
         config.width = Int((screen.frame.width * scale).rounded())
@@ -117,15 +113,19 @@ final class Loupe: NSObject, SCStreamOutput, SCStreamDelegate {
         return stream
     }
 
-    /// The display and the loupe's own window. A window that was just ordered front can be missing
+    /// The display and the windows to leave out: the lens and the pointer effect. A window that was just ordered front can be missing
     /// from the list for a moment. Capturing without excluding it would show the lens inside itself.
     @MainActor
-    private func shareableContent(for screen: NSScreen) async throws -> (SCDisplay, SCWindow) {
+    private func shareableContent(for screen: NSScreen) async throws -> (SCDisplay, [SCWindow]) {
         for _ in 0..<10 {
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
             if let display = content.displays.first(where: { $0.displayID == screen.displayID }),
-               let window = content.windows.first(where: { $0.windowID == CGWindowID(panel.windowNumber) }) {
-                return (display, window)
+               content.windows.contains(where: { $0.windowID == CGWindowID(panel.windowNumber) }) {
+                let followers = content.windows.filter {
+                    $0.owningApplication?.processID == ProcessInfo.processInfo.processIdentifier
+                        && $0.windowLayer > NSWindow.Level.screenSaver.rawValue
+                }
+                return (display, followers)
             }
             try await Task.sleep(nanoseconds: 50_000_000)
         }
@@ -136,7 +136,7 @@ final class Loupe: NSObject, SCStreamOutput, SCStreamDelegate {
         // Idle and blank frames have no image; the previous one stays on display.
         guard stream === self.stream, let buffer = sampleBuffer.imageBuffer,
               let surface = CVPixelBufferGetIOSurface(buffer)?.takeUnretainedValue() else { return }
-        panel.lensView.show(surface)
+        lensView.show(surface)
         pixelBuffer = buffer
     }
 
@@ -148,17 +148,22 @@ final class Loupe: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 }
 
-/// Transparent, click-through panel above the drawing overlay. Covers one screen.
-private final class LoupePanel: NSPanel {
-    let lensView = LensView()
+extension NSScreen {
+    static var underMouse: NSScreen? {
+        let mouse = NSEvent.mouseLocation
+        return screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? main
+    }
+}
 
-    init() {
+/// Transparent, click-through panel above the drawing overlay. Covers one screen.
+final class FollowerPanel: NSPanel {
+    init(content: NSView, levelOffset: Int) {
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: false)
         isOpaque = false
         backgroundColor = .clear
         hasShadow = false
-        level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
+        level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + levelOffset)
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         isReleasedWhenClosed = false
         hidesOnDeactivate = false
@@ -166,9 +171,9 @@ private final class LoupePanel: NSPanel {
         ignoresMouseEvents = true
         let container = NSView()
         contentView = container
-        lensView.frame = container.bounds
-        lensView.autoresizingMask = [.width, .height]
-        container.addSubview(lensView)
+        content.frame = container.bounds
+        content.autoresizingMask = [.width, .height]
+        container.addSubview(content)
     }
 
     override var canBecomeKey: Bool { false }

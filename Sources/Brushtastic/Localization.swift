@@ -50,6 +50,10 @@ struct L10n {
     let loupeOptions: String
     let nextZoom: String
     let loupeError: String
+    let showPointer: String
+    let pointerOptions: String
+    let pointerLaser: String
+    let pointerHalo: String
     let sizeSmall: String
     let sizeMedium: String
     let sizeLarge: String
@@ -114,6 +118,10 @@ struct L10n {
         loupeOptions: "Lupevalg",
         nextZoom: "Neste zoomnivå",
         loupeError: "Kunne ikke vise lupen",
+        showPointer: "Fremhev musepekeren",
+        pointerOptions: "Pekervalg",
+        pointerLaser: "Laserpeker",
+        pointerHalo: "Lyssirkel",
         sizeSmall: "Liten",
         sizeMedium: "Middels",
         sizeLarge: "Stor",
@@ -175,6 +183,10 @@ struct L10n {
         loupeOptions: "Loupe Options",
         nextZoom: "Next Zoom Level",
         loupeError: "Could not show the loupe",
+        showPointer: "Highlight Pointer",
+        pointerOptions: "Pointer Options",
+        pointerLaser: "Laser",
+        pointerHalo: "Halo",
         sizeSmall: "Small",
         sizeMedium: "Medium",
         sizeLarge: "Large",

@@ -16,6 +16,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var askedForScreenAccess = false
     private let selection = ScreenshotSelection()
     private let loupe = Loupe()
+    private let pointer = Pointer()
+    private var pointerHotKey: HotKey?
+    private var pointerBeforeCapture = false
     private var loupeHotKey: HotKey?
     /// Registered only while the loupe is showing, so the combination is free for other apps otherwise.
     private var loupeZoomHotKey: HotKey?
@@ -28,6 +31,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let transparencyMenu = NSMenu()
     private let loupeMenu = NSMenu()
     private var loupeItem: NSMenuItem!
+    private let pointerStyleMenu = NSMenu()
+    private var pointerItem: NSMenuItem!
     private var delayLabel: NSTextField!
     private var delaySlider: NSSlider!
     private var exitHintItem: NSMenuItem!
@@ -52,6 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             NSLog("Brushtastic: could not register \(Settings.shared.shortcut.label) (already in use?)")
         }
         registerLoupeHotKey()
+        registerPointerHotKey()
 
         NotificationCenter.default.addObserver(self, selector: #selector(screensChanged),
                                                name: NSApplication.didChangeScreenParametersNotification,
@@ -107,9 +113,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if recording {
                     self.hotKey = nil
                     self.loupeHotKey = nil
+                    self.pointerHotKey = nil
                 } else {
                     _ = self.registerHotKey(Settings.shared.shortcut)
                     self.registerLoupeHotKey()
+                    self.registerPointerHotKey()
                 }
             }
             controller.toggleLaunchAtLogin = { [weak self] in self?.toggleLaunchAtLogin() }
@@ -207,6 +215,62 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return item
     }
 
+    // MARK: Pointer
+
+    private func registerPointerHotKey() {
+        let shortcut = Shortcut.pointer
+        pointerHotKey = HotKey(id: 4, keyCode: shortcut.keyCode, modifiers: shortcut.modifiers) { [weak self] in
+            self?.togglePointer()
+        }
+        if pointerHotKey == nil {
+            NSLog("Brushtastic: could not register \(shortcut.label) (already in use?)")
+        }
+    }
+
+    @objc private func togglePointer() {
+        guard !capturing else { return }
+        setPointer(!pointer.isActive)
+    }
+
+    private func setPointer(_ on: Bool) {
+        guard on != pointer.isActive else { return }
+        if on {
+            pointer.start()
+            // The loupe selects the windows to leave out when its capture starts.
+            loupe.restart()
+        } else {
+            pointer.stop()
+        }
+    }
+
+    @objc private func pointerStyleChosen(_ sender: NSMenuItem) {
+        if let style = Pointer.Style(rawValue: sender.tag) { Settings.shared.pointerStyle = style }
+        setPointer(true)
+    }
+
+    @objc private func pointerSizeChosen(_ sender: NSMenuItem) {
+        Settings.shared.pointerSizeIndex = sender.tag
+    }
+
+    private func makePointerMenuItem() -> NSMenuItem {
+        let item = makeItem(L.pointerOptions, symbol: "cursorarrow.rays", action: nil)
+        for style in Pointer.Style.allCases {
+            let mi = NSMenuItem(title: style.name, action: #selector(pointerStyleChosen(_:)), keyEquivalent: "")
+            mi.target = self
+            mi.tag = style.rawValue
+            pointerStyleMenu.addItem(mi)
+        }
+        pointerStyleMenu.addItem(.separator())
+        for (i, size) in Settings.pointerSizes.enumerated() {
+            let mi = NSMenuItem(title: size.name, action: #selector(pointerSizeChosen(_:)), keyEquivalent: "")
+            mi.target = self
+            mi.tag = i
+            pointerStyleMenu.addItem(mi)
+        }
+        item.submenu = pointerStyleMenu
+        return item
+    }
+
     // MARK: Skjermer og Spaces
 
     @objc private func screensChanged() {
@@ -281,8 +345,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         loupeItem = makeItem(L.showLoupe, symbol: "magnifyingglass", action: #selector(toggleLoupe))
         loupeItem.keyEquivalent = Shortcut.loupe.keyEquivalent
         loupeItem.keyEquivalentModifierMask = Shortcut.loupe.modifierFlags
+        pointerItem = makeItem(L.showPointer, symbol: "cursorarrow.rays", action: #selector(togglePointer))
+        pointerItem.keyEquivalent = Shortcut.pointer.keyEquivalent
+        pointerItem.keyEquivalentModifierMask = Shortcut.pointer.modifierFlags
         menu.addItem(toggleItem)
         menu.addItem(loupeItem)
+        menu.addItem(pointerItem)
         menu.addItem(makeItem(L.takeScreenshot, symbol: "camera.viewfinder", action: #selector(takeScreenshot)))
 
         menu.addItem(.separator())
@@ -292,6 +360,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         menu.addItem(makeDrawingOptionsItem())
         menu.addItem(makeLoupeMenuItem())
+        menu.addItem(makePointerMenuItem())
 
         menu.addItem(.separator())
         let settings = makeItem(L.settings, symbol: "gearshape", action: #selector(showSettings))
@@ -480,6 +549,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // The lens follows the mouse and would cover the area being selected.
         loupeBeforeCapture = loupe.isActive
         setLoupe(false)
+        pointerBeforeCapture = pointer.isActive
+        setPointer(false)
         drawingBeforeCapture = drawing
         store.pauseFading()
         // Tegnemodus av: tonet bakgrunn, ramme og verktøylinje skal ikke med i bildet.
@@ -539,6 +610,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         selection.reset()
         store.resumeFading()
         if drawingBeforeCapture { setDrawing(true) }
+        if pointerBeforeCapture { setPointer(true) }
         if loupeBeforeCapture { setLoupe(true) }
     }
 
@@ -577,6 +649,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         loupeItem.state = loupe.isActive ? .on : .off
+        pointerItem.state = pointer.isActive ? .on : .off
+        pointerStyleMenu.items.forEach {
+            if $0.action == #selector(pointerStyleChosen(_:)) {
+                $0.state = $0.tag == Settings.shared.pointerStyle.rawValue ? .on : .off
+            } else if $0.action == #selector(pointerSizeChosen(_:)) {
+                $0.state = $0.tag == Settings.shared.pointerSizeIndex ? .on : .off
+            }
+        }
         loupeMenu.items.forEach {
             guard $0.tag != 0 else { return }
             $0.state = [Settings.shared.loupeZoom, Int(Settings.shared.loupeDiameter)].contains($0.tag) ? .on : .off

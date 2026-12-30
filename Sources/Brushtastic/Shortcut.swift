@@ -19,6 +19,10 @@ struct Shortcut: Equatable {
                                     modifiers: UInt32(controlKey | optionKey),
                                     keyEquivalent: "z")
 
+    static let pointer = Shortcut(keyCode: UInt32(kVK_ANSI_P),
+                                  modifiers: UInt32(controlKey | optionKey),
+                                  keyEquivalent: "p")
+
     private static let namedKeys: [Int: String] = [
         kVK_Space: "Space", kVK_Return: "↩", kVK_Tab: "⇥", kVK_Delete: "⌫", kVK_ForwardDelete: "⌦",
         kVK_LeftArrow: "←", kVK_RightArrow: "→", kVK_UpArrow: "↑", kVK_DownArrow: "↓",

@@ -1,6 +1,13 @@
 import AppKit
 
 /// Brukerinnstillinger lagret i UserDefaults.
+/// Diameters for the two pointer styles.
+struct PointerSize {
+    let name: String
+    let dot: CGFloat
+    let halo: CGFloat
+}
+
 final class Settings {
     static let shared = Settings()
 
@@ -15,6 +22,8 @@ final class Settings {
         static let lineWidth = "lineWidth"
         static let tool = "tool"
         static let transparency = "transparency"
+        static let pointerStyle = "pointerStyle"
+        static let pointerSize = "pointerSize"
         static let loupeZoom = "loupeZoom"
         static let loupeDiameter = "loupeDiameter"
         static let shortcutKeyCode = "shortcutKeyCode"
@@ -49,12 +58,19 @@ final class Settings {
         (L.sizeLarge, 600),
     ]
 
+    static let pointerSizes: [PointerSize] = [
+        PointerSize(name: L.sizeSmall, dot: 14, halo: 56),
+        PointerSize(name: L.sizeMedium, dot: 22, halo: 84),
+        PointerSize(name: L.sizeLarge, dot: 34, halo: 124),
+    ]
+
     private init() {
         defaults.register(defaults: [
             Key.fadeDelay: 3.0,
             Key.colorIndex: 0,
             Key.lineWidth: 6.0,
             Key.transparency: 0,
+            Key.pointerSize: 1,
             Key.loupeZoom: 2,
             Key.loupeDiameter: 400.0,
         ])
@@ -74,6 +90,21 @@ final class Settings {
             defaults.set(newValue.keyEquivalent, forKey: Key.shortcutKeyEquivalent)
         }
     }
+
+    var pointerStyle: Pointer.Style {
+        get { Pointer.Style(rawValue: defaults.integer(forKey: Key.pointerStyle)) ?? .laser }
+        set { defaults.set(newValue.rawValue, forKey: Key.pointerStyle) }
+    }
+
+    var pointerSizeIndex: Int {
+        get {
+            let i = defaults.integer(forKey: Key.pointerSize)
+            return Self.pointerSizes.indices.contains(i) ? i : 1
+        }
+        set { defaults.set(newValue, forKey: Key.pointerSize) }
+    }
+
+    var pointerSize: PointerSize { Self.pointerSizes[pointerSizeIndex] }
 
     var loupeZoom: Int {
         get {

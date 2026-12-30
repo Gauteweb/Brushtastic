@@ -9,6 +9,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var hotKey: HotKey?
     private var drawing = false
     private var capturing = false
+    /// Incremented when a screenshot ends, so a capture that was cancelled can be discarded.
+    private var captureID = 0
     /// Tegnemodus var på da skjermbildet startet, og skal slås på igjen etterpå.
     private var drawingBeforeCapture = false
     /// Har vi allerede bedt macOS om tilgang til skjermopptak i denne økten?
@@ -27,6 +29,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         store.onChange = { [weak self] in
             self?.panels.forEach { $0.overlayView.needsDisplay = true }
+        }
+        store.onPartialChange = { [weak self] rect in
+            self?.panels.forEach { $0.overlayView.redraw(rect) }
         }
         selection.onChange = { [weak self] in
             self?.panels.forEach { $0.overlayView.needsDisplay = true }
@@ -72,6 +77,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func rebuildPanels() {
         // Skjermoppsettet endret seg midt i valg av utsnitt: avbryt skjermbildet.
         if capturing { finishScreenshot() }
+        // The panel that receives the mouse-up is about to be closed.
+        store.end()
         panels.forEach { $0.orderOut(nil); $0.close() }
         panels = NSScreen.screens.map { screen in
             let p = OverlayPanel(screen: screen, store: store, selection: selection)
@@ -204,6 +211,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Settings.shared.fadeDelaySliderValue = rounded
         if wasNever != Settings.shared.neverFades {
             store.fadeModeChanged()
+        } else {
+            store.fadeDelayChanged()
         }
         updateDelayLabel()
     }
@@ -337,14 +346,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Fjern demping og ramme fra skjermen før bildet tas.
         panels.forEach { $0.setSelecting(false); $0.overlayView.display() }
         selection.reset()
+        let id = captureID
         Task { @MainActor in
             // La vindusserveren rekke å vise skjermen uten utsnittsrammen.
             try? await Task.sleep(nanoseconds: 100_000_000)
             do {
                 let image = try await Screenshotter.capture(rect, on: screen)
-                Screenshotter.copyToClipboard(image)
+                let data = await Screenshotter.encode(image)
+                guard self.captureID == id else { return }
+                Screenshotter.copyToClipboard(data)
             } catch {
-                NSLog("Brushtastic: kunne ikke ta skjermbilde: \(error)")
+                guard self.captureID == id else { return }
+                NSLog("%@", "Brushtastic: kunne ikke ta skjermbilde: \(error)")
                 let alert = NSAlert()
                 alert.messageText = L.screenshotError
                 alert.informativeText = error.localizedDescription
@@ -358,6 +371,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func finishScreenshot() {
         guard capturing else { return }
         capturing = false
+        captureID += 1
         panels.forEach { $0.setSelecting(false) }
         selection.reset()
         store.resumeFading()
@@ -375,7 +389,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 try service.register()
             }
         } catch {
-            NSLog("Brushtastic: kunne ikke endre innloggingsobjekt: \(error)")
+            NSLog("%@", "Brushtastic: kunne ikke endre innloggingsobjekt: \(error)")
             let alert = NSAlert()
             alert.messageText = L.launchAtLoginError
             alert.informativeText = error.localizedDescription

@@ -6,13 +6,15 @@ cd "$(dirname "$0")"
 
 VERSION="1.1.2"   # shown in the menu and in Finder
 BUILD="6"
+MIN_MACOS="14.0"  # also in Package.swift
 
 APP="build/Brushtastic.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 # Compile with swiftc directly (no SwiftPM), so it also works in Homebrew's sandbox.
-swiftc -O -swift-version 5 \
+# Without -target the app would require the macOS version of the build machine.
+swiftc -O -swift-version 5 -target "$(uname -m)-apple-macosx$MIN_MACOS" \
     -framework AppKit -framework Carbon -framework ServiceManagement -framework ScreenCaptureKit \
     -o "$APP/Contents/MacOS/Brushtastic" \
     Sources/Brushtastic/*.swift
@@ -44,14 +46,15 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>${VERSION}</string>
     <key>CFBundleVersion</key><string>${BUILD}</string>
-    <key>LSMinimumSystemVersion</key><string>14.0</string>
+    <key>LSMinimumSystemVersion</key><string>${MIN_MACOS}</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
 </dict>
 </plist>
 PLIST
 
-codesign --force --sign - "$APP" >/dev/null 2>&1
+# The hardened runtime keeps other code from being loaded into an app with Screen Recording access.
+codesign --force --options runtime --sign - "$APP" >/dev/null 2>&1
 # Ask Finder/Dock to refresh the icon cache for the app.
 touch "$APP"
 echo "Built $APP (version $VERSION)"

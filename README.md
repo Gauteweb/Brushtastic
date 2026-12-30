@@ -17,7 +17,8 @@ in your way.
 
 ## Features
 
-- **Global shortcut ⌃⌥D** (Control + Option + D) toggles drawing mode from any app.
+- **Global shortcut ⌃⌥D** (Control + Option + D) toggles drawing mode from any app. Change it under
+  **Settings…**.
 - **Draws over everything** — every display, every Space, and full-screen apps.
 - **Click-through when off** — mouse clicks go straight to the apps underneath.
 - **Strokes fade out automatically** — after 3 seconds by default, adjustable from 0.5 to 10 seconds.
@@ -38,7 +39,8 @@ in your way.
   Selection…** in the menu, then drag out part of the screen. The image, strokes included, is
   copied to the clipboard. Strokes stop fading while you choose the area.
 - **Launch at login** — one click in the menu.
-- **No Dock icon** — lives only in the menu bar.
+- **No Dock icon** — lives only in the menu bar. If the menu bar icon is hidden (behind the notch,
+  or by a menu bar manager), open Brushtastic again while it is running to get the settings window.
 - **Norwegian and English** — shown in Norwegian when macOS's preferred language is Norwegian
   (Bokmål, Nynorsk or "Norsk"), otherwise English.
 - **No special permissions for drawing** — the shortcut does not require Accessibility access.
@@ -55,6 +57,8 @@ in your way.
 | Exit drawing mode              | `Esc` or ⌃⌥D                                |
 | Screenshot to clipboard        | `5` while drawing, or **Take Screenshot of Selection…**; drag, `Esc` cancels |
 | Change fade-out delay          | Slider in the menu bar menu                 |
+| Change the global shortcut     | **Settings…** in the menu, click the shortcut, press the new keys |
+| Reach the menu without the icon | Open Brushtastic again, then **More Options…** |
 
 While drawing mode is on, the screen gets a faint tint and an accent-colored border, and a toolbar
 at the top of the screen shows which tool is selected.
@@ -130,7 +134,10 @@ during development.
 | `Sources/Brushtastic/Overlay.swift`     | Transparent per-screen overlay, input, rendering         |
 | `Sources/Brushtastic/StrokeStore.swift` | Strokes and shapes, fade-out animation                   |
 | `Sources/Brushtastic/Tool.swift`        | Drawing tools                                            |
+| `Sources/Brushtastic/StatusIcon.swift`  | Menu bar icon, drawn from the `ikon.svg` motif            |
 | `Sources/Brushtastic/HotKey.swift`      | Global shortcut (Carbon `RegisterEventHotKey`)           |
+| `Sources/Brushtastic/Shortcut.swift`    | Shortcut value: key, modifiers, display label            |
+| `Sources/Brushtastic/SettingsWindow.swift` | Settings window with the shortcut recorder            |
 | `Sources/Brushtastic/Settings.swift`    | User preferences (`UserDefaults`)                        |
 | `Sources/Brushtastic/Localization.swift`| Norwegian and English strings                            |
 | `build.sh`                              | Builds and packages the `.app` (also used by Homebrew)   |
@@ -140,7 +147,6 @@ during development.
 
 ## Known limitations
 
-- The ⌃⌥D shortcut cannot be changed. If another app already uses it, start drawing from the menu.
 - The downloadable app is signed ad hoc and not notarized, so Gatekeeper asks for confirmation on
   first launch. Installing with Homebrew avoids this.
 - The downloadable app is for Apple silicon only. On an Intel Mac, install with Homebrew or build

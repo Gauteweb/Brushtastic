@@ -15,6 +15,9 @@ final class Settings {
         static let lineWidth = "lineWidth"
         static let tool = "tool"
         static let transparency = "transparency"
+        static let shortcutKeyCode = "shortcutKeyCode"
+        static let shortcutModifiers = "shortcutModifiers"
+        static let shortcutKeyEquivalent = "shortcutKeyEquivalent"
     }
 
     static let colors: [(name: String, color: NSColor)] = [
@@ -43,6 +46,21 @@ final class Settings {
             Key.lineWidth: 6.0,
             Key.transparency: 0,
         ])
+    }
+
+    /// Global shortcut that toggles drawing mode.
+    var shortcut: Shortcut {
+        get {
+            guard let key = defaults.string(forKey: Key.shortcutKeyEquivalent), !key.isEmpty else { return .default }
+            return Shortcut(keyCode: UInt32(defaults.integer(forKey: Key.shortcutKeyCode)),
+                            modifiers: UInt32(defaults.integer(forKey: Key.shortcutModifiers)),
+                            keyEquivalent: key)
+        }
+        set {
+            defaults.set(Int(newValue.keyCode), forKey: Key.shortcutKeyCode)
+            defaults.set(Int(newValue.modifiers), forKey: Key.shortcutModifiers)
+            defaults.set(newValue.keyEquivalent, forKey: Key.shortcutKeyEquivalent)
+        }
     }
 
     /// Gjennomsiktighet for nye streker, i prosent.

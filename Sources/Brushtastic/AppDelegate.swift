@@ -23,6 +23,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let transparencyMenu = NSMenu()
     private var delayLabel: NSTextField!
     private var delaySlider: NSSlider!
+    private var exitHintItem: NSMenuItem!
+    private var settingsWindow: SettingsWindowController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         store.onChange = { [weak self] in
@@ -37,13 +39,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         setupStatusItem()
         rebuildPanels()
 
-        // ⌃⌥D
-        hotKey = HotKey(keyCode: UInt32(kVK_ANSI_D),
-                        modifiers: UInt32(controlKey | optionKey)) { [weak self] in
-            self?.toggleDrawing()
-        }
-        if hotKey == nil {
-            NSLog("Brushtastic: kunne ikke registrere ⌃⌥D (allerede i bruk?)")
+        if !registerHotKey(Settings.shared.shortcut) {
+            NSLog("Brushtastic: could not register \(Settings.shared.shortcut.label) (already in use?)")
         }
 
         NotificationCenter.default.addObserver(self, selector: #selector(screensChanged),
@@ -59,6 +56,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                                           object: nil)
     }
 
+    /// Opening the app while it is already running shows the settings window. The menu bar icon
+    /// can be hidden behind the notch or by a menu bar manager, and this path does not depend on it.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showSettings()
+        return false
+    }
+
+    // MARK: Global shortcut
+
+    private func registerHotKey(_ shortcut: Shortcut) -> Bool {
+        // Release the old registration first; the same combination cannot be registered twice.
+        hotKey = nil
+        hotKey = HotKey(keyCode: shortcut.keyCode, modifiers: shortcut.modifiers) { [weak self] in
+            self?.toggleDrawing()
+        }
+        return hotKey != nil
+    }
+
+    private func applyShortcut(_ shortcut: Shortcut) -> Bool {
+        guard registerHotKey(shortcut) else {
+            _ = registerHotKey(Settings.shared.shortcut)
+            return false
+        }
+        Settings.shared.shortcut = shortcut
+        updateShortcutUI()
+        return true
+    }
+
+    @objc private func showSettings() {
+        // The overlay sits above every window and captures the mouse while drawing.
+        setDrawing(false)
+        if settingsWindow == nil, let menu = statusItem.menu {
+            let controller = SettingsWindowController(optionsMenu: menu)
+            controller.applyShortcut = { [weak self] in self?.applyShortcut($0) ?? false }
+            controller.recordingChanged = { [weak self] recording in
+                guard let self else { return }
+                if recording { self.hotKey = nil } else { _ = self.registerHotKey(Settings.shared.shortcut) }
+            }
+            settingsWindow = controller
+        }
+        settingsWindow?.show()
+    }
+
     // MARK: Skjermer og Spaces
 
     @objc private func screensChanged() {
@@ -66,7 +106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func spaceChanged() {
-        panels.forEach { $0.orderFrontRegardless() }
+        panels.forEach { $0.pinToScreen(); $0.orderFrontRegardless() }
     }
 
     private func rebuildPanels() {
@@ -104,7 +144,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !on, store.current != nil { store.end() }
         panels.forEach { $0.setDrawingMode(on) }
         if on {
-            panels.forEach { $0.orderFrontRegardless() }
+            panels.forEach { $0.pinToScreen(); $0.orderFrontRegardless() }
             focusPanelUnderMouse()
         } else {
             panels.forEach { if $0.isKeyWindow { $0.resignKey() } }
@@ -127,8 +167,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let menu = NSMenu()
         menu.delegate = self
 
-        toggleItem = NSMenuItem(title: L.startDrawing, action: #selector(toggleFromMenu), keyEquivalent: "d")
-        toggleItem.keyEquivalentModifierMask = [.control, .option]
+        toggleItem = NSMenuItem(title: L.startDrawing, action: #selector(toggleFromMenu), keyEquivalent: "")
         toggleItem.target = self
         menu.addItem(toggleItem)
 
@@ -154,13 +193,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         loginItem = NSMenuItem(title: L.launchAtLogin, action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
         loginItem.target = self
         menu.addItem(loginItem)
+        let settings = NSMenuItem(title: L.settings, action: #selector(showSettings), keyEquivalent: ",")
+        settings.target = self
+        menu.addItem(settings)
 
         menu.addItem(.separator())
-        for text in [L.hintExit, L.hintShift] {
-            let hint = NSMenuItem(title: text, action: nil, keyEquivalent: "")
-            hint.isEnabled = false
-            menu.addItem(hint)
-        }
+        exitHintItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+        exitHintItem.isEnabled = false
+        menu.addItem(exitHintItem)
+        let shiftHint = NSMenuItem(title: L.hintShift, action: nil, keyEquivalent: "")
+        shiftHint.isEnabled = false
+        menu.addItem(shiftHint)
 
         menu.addItem(.separator())
         let info = Bundle.main.infoDictionary
@@ -172,6 +215,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         statusItem.menu = menu
         updateStatusUI()
+        updateShortcutUI()
+    }
+
+    private func updateShortcutUI() {
+        let shortcut = Settings.shared.shortcut
+        toggleItem.keyEquivalent = shortcut.keyEquivalent
+        toggleItem.keyEquivalentModifierMask = shortcut.modifierFlags
+        exitHintItem.title = L.hintExit(shortcut.label)
     }
 
     private func makeDelayItem() -> NSMenuItem {
@@ -310,7 +361,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Tegnemodus av: tonet bakgrunn, ramme og verktøylinje skal ikke med i bildet.
         setDrawing(false)
         selection.reset()
-        panels.forEach { $0.setSelecting(true) }
+        panels.forEach { $0.pinToScreen(); $0.setSelecting(true) }
         focusPanelUnderMouse()
     }
 
@@ -417,10 +468,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func updateStatusUI() {
         toggleItem?.title = drawing ? L.stopDrawing : L.startDrawing
-        let name = drawing ? "pencil.tip.crop.circle.fill" : "pencil.tip.crop.circle"
-        let image = NSImage(systemSymbolName: name, accessibilityDescription: "Brushtastic")
-        image?.isTemplate = true
-        statusItem.button?.image = image
+        statusItem.button?.image = StatusIcon.image(active: drawing)
     }
 
     private static func swatch(_ color: NSColor) -> NSImage {

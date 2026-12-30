@@ -23,9 +23,18 @@ struct L10n {
     let launchAtLogin: String
     let launchAtLoginPending: String
     let launchAtLoginError: String
-    let hintExit: String
+    let hintExit: (String) -> String
     let hintShift: String
     let quit: String
+    let settings: String
+    let settingsTitle: String
+    let shortcutLabel: String
+    let shortcutRecording: String
+    let shortcutHint: String
+    let shortcutNeedsModifier: String
+    let shortcutRejected: String
+    let reset: String
+    let moreOptions: String
 
     let toolFreehand: String
     let toolEllipse: String
@@ -67,9 +76,18 @@ struct L10n {
         launchAtLogin: "Start ved innlogging",
         launchAtLoginPending: "Start ved innlogging (venter på godkjenning)",
         launchAtLoginError: "Kunne ikke endre oppstart ved innlogging",
-        hintExit: "Esc eller ⌃⌥D avslutter · høyreklikk visker",
+        hintExit: { "Esc eller \($0) avslutter · høyreklikk visker" },
         hintShift: "Hold ⇧ for perfekt sirkel/kvadrat og 45° strek",
         quit: "Avslutt Brushtastic",
+        settings: "Innstillinger…",
+        settingsTitle: "Brushtastic-innstillinger",
+        shortcutLabel: "Start/stopp tegning:",
+        shortcutRecording: "Trykk hurtigtast…",
+        shortcutHint: "Klikk på hurtigtasten og trykk den nye kombinasjonen. Esc avbryter. Åpne Brushtastic på nytt for å vise dette vinduet når menylinjeikonet er skjult.",
+        shortcutNeedsModifier: "Bruk minst én av ⌘, ⌃ eller ⌥ (eller en funksjonstast).",
+        shortcutRejected: "macOS avviste hurtigtasten. Den kan være i bruk av systemet.",
+        reset: "Tilbakestill",
+        moreOptions: "Flere valg…",
         toolFreehand: "Frihånd",
         toolEllipse: "Sirkel",
         toolRectangle: "Firkant",
@@ -107,9 +125,18 @@ struct L10n {
         launchAtLogin: "Launch at Login",
         launchAtLoginPending: "Launch at Login (awaiting approval)",
         launchAtLoginError: "Could not change Launch at Login",
-        hintExit: "Esc or ⌃⌥D exits · right-click clears",
+        hintExit: { "Esc or \($0) exits · right-click clears" },
         hintShift: "Hold ⇧ for perfect circle/square and 45° lines",
         quit: "Quit Brushtastic",
+        settings: "Settings…",
+        settingsTitle: "Brushtastic Settings",
+        shortcutLabel: "Start / stop drawing:",
+        shortcutRecording: "Press shortcut…",
+        shortcutHint: "Click the shortcut, then press the new combination. Esc cancels. Open Brushtastic again to show this window when the menu bar icon is hidden.",
+        shortcutNeedsModifier: "Use at least one of ⌘, ⌃ or ⌥ (or a function key).",
+        shortcutRejected: "macOS rejected the shortcut. The system may already use it.",
+        reset: "Reset",
+        moreOptions: "More Options…",
         toolFreehand: "Freehand",
         toolEllipse: "Circle",
         toolRectangle: "Rectangle",

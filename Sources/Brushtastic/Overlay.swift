@@ -2,7 +2,10 @@ import AppKit
 
 /// Gjennomsiktig, kantløst panel som dekker én skjerm.
 final class OverlayPanel: NSPanel {
+    private let displayID: CGDirectDisplayID?
+
     init(screen: NSScreen, store: StrokeStore, selection: ScreenshotSelection) {
+        displayID = screen.displayID
         super.init(contentRect: screen.frame,
                    styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered,
@@ -26,6 +29,28 @@ final class OverlayPanel: NSPanel {
         initialFirstResponder = view
         makeFirstResponder(view)
         setFrame(screen.frame, display: false)
+
+        for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification, NSWindow.didChangeScreenNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(pinToScreen), name: name, object: self)
+        }
+    }
+
+    /// The screen this panel covers, looked up by display ID because `NSWindow.screen`
+    /// follows the window when something moves it.
+    var targetScreen: NSScreen? {
+        NSScreen.screens.first { $0.displayID == displayID }
+    }
+
+    /// Restores the full-screen frame. macOS has been seen moving the panel up by the height of
+    /// the Dock, which pushed the toolbar behind the menu bar and the notch.
+    @objc func pinToScreen() {
+        guard let target = targetScreen?.frame, frame != target else { return }
+        setFrame(target, display: true)
+    }
+
+    /// The panel covers the menu bar and the Dock on purpose, so AppKit must not move it.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        frameRect
     }
 
     var overlayView: OverlayView { contentView as! OverlayView }
@@ -273,13 +298,17 @@ final class OverlayView: NSView {
         let totalWidth = segments.reduce(0) { $0 + $1.width } + padding * 2
 
         // Plasser under menylinjen (og en eventuell notch).
+        // Measured from the screen, not from the view, so the bar stays below the notch
+        // even if the panel is not aligned with the screen.
+        guard let window else { return }
+        let screen = (window as? OverlayPanel)?.targetScreen ?? window.screen
+        let screenFrame = screen?.frame ?? window.frame
         var topInset: CGFloat = 24
-        if let screen = window?.screen {
-            topInset = max(topInset, screen.frame.maxY - screen.visibleFrame.maxY)
-            if #available(macOS 12.0, *) { topInset = max(topInset, screen.safeAreaInsets.top) }
+        if let screen {
+            topInset = max(topInset, screen.frame.maxY - screen.visibleFrame.maxY, screen.safeAreaInsets.top)
         }
-        let bar = CGRect(x: (bounds.width - totalWidth) / 2,
-                         y: bounds.maxY - topInset - 12 - height,
+        let bar = CGRect(x: screenFrame.midX - window.frame.minX - totalWidth / 2,
+                         y: screenFrame.maxY - window.frame.minY - topInset - 12 - height,
                          width: totalWidth, height: height)
 
         NSColor.black.withAlphaComponent(0.72).setFill()
@@ -370,6 +399,12 @@ final class OverlayView: NSView {
         }
         path.line(to: pts[pts.count - 1])
         return path
+    }
+}
+
+extension NSScreen {
+    var displayID: CGDirectDisplayID? {
+        deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
     }
 }
 

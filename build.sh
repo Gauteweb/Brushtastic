@@ -4,8 +4,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSION="1.1.2"   # shown in the menu and in Finder
-BUILD="6"
+VERSION="1.2.0"   # shown in the menu and in Finder
+BUILD="7"
 MIN_MACOS="14.0"  # also in Package.swift
 
 APP="build/Brushtastic.app"

@@ -130,7 +130,8 @@ open "$(brew --prefix brushtastic)/Brushtastic.app"
 To have it in Launchpad and Spotlight as well, link it into `~/Applications`:
 
 ```sh
-ln -sf "$(brew --prefix brushtastic)/Brushtastic.app" ~/Applications/Brushtastic.app
+mkdir -p ~/Applications
+ln -sfn "$(brew --prefix brushtastic)/Brushtastic.app" ~/Applications/Brushtastic.app
 ```
 
 Update or remove it with:
@@ -142,6 +143,7 @@ brew uninstall brushtastic
 
 > After `brew upgrade`, quit Brushtastic and open it again. If you use **Launch at Login**, turn
 > it off and on again in **Settings…** so it points to the new version.
+> If screenshots, the loupe or Launch at Login stop working, see [Troubleshooting](#troubleshooting).
 
 ### Download
 
@@ -198,6 +200,42 @@ during development.
 | `ikon.svg`                              | App icon source                                          |
 | `AppIcon.png`                           | Rendered app icon used by `build.sh`                     |
 | `docs/screenshots/`                     | Images used in this README                               |
+
+## Troubleshooting
+
+Brushtastic is signed ad hoc, so its signature changes with every version. macOS can hold on to
+the permission and login item of the old version, and the new one is then refused.
+
+### Screenshots or the loupe do not work after an update
+
+Brushtastic may be missing from **Screen & System Audio Recording** in System Settings, or be
+turned on there without working. Reset the permission (this only affects Brushtastic):
+
+```sh
+tccutil reset ScreenCapture com.brushtastic.app
+```
+
+Then quit Brushtastic, open it again and choose **Show Loupe**. Turn Brushtastic on in System
+Settings when macOS asks, and reopen the app once more.
+
+If it is still not in the list, click **+**, press ⇧⌘G and enter the path to the app. With Homebrew
+on Apple silicon that is `/opt/homebrew/opt/brushtastic/Brushtastic.app`.
+
+### Launch at Login gives an error after an update
+
+A login item from the old version may be left behind. Remove **Brushtastic** under **System
+Settings → General → Login Items & Extensions**, or run:
+
+```sh
+osascript -e 'tell application "System Events" to delete login item "Brushtastic"'
+```
+
+Then quit and reopen Brushtastic, and turn on **Launch at Login** in **Settings…**.
+
+### The app is not in Finder or Spotlight
+
+Homebrew installs it outside the Applications folders. Create the link described under
+[Homebrew](#homebrew-recommended).
 
 ## Known limitations
 

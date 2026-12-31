@@ -54,7 +54,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 
 # The hardened runtime keeps other code from being loaded into an app with Screen Recording access.
-codesign --force --options runtime --sign - "$APP" >/dev/null 2>&1
+# Ad hoc by default. macOS ties the Screen Recording permission to the signature, and an ad hoc
+# signature changes on every build. Set SIGN_IDENTITY to a certificate to keep the permission.
+codesign --force --options runtime --sign "${SIGN_IDENTITY:--}" "$APP"
 # Ask Finder/Dock to refresh the icon cache for the app.
 touch "$APP"
 echo "Built $APP (version $VERSION)"

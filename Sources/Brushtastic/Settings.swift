@@ -1,6 +1,13 @@
 import AppKit
 
 /// Brukerinnstillinger lagret i UserDefaults.
+/// Diameters for the two pointer styles.
+struct PointerSize {
+    let name: String
+    let dot: CGFloat
+    let halo: CGFloat
+}
+
 final class Settings {
     static let shared = Settings()
 
@@ -15,6 +22,13 @@ final class Settings {
         static let lineWidth = "lineWidth"
         static let tool = "tool"
         static let transparency = "transparency"
+        static let pointerStyle = "pointerStyle"
+        static let pointerSize = "pointerSize"
+        static let loupeZoom = "loupeZoom"
+        static let loupeDiameter = "loupeDiameter"
+        static let shortcutKeyCode = "shortcutKeyCode"
+        static let shortcutModifiers = "shortcutModifiers"
+        static let shortcutKeyEquivalent = "shortcutKeyEquivalent"
     }
 
     static let colors: [(name: String, color: NSColor)] = [
@@ -36,13 +50,82 @@ final class Settings {
     /// Valgbare gjennomsiktigheter i prosent (0 = helt dekkende).
     static let transparencies: [Int] = [0, 25, 50, 75]
 
+    static let loupeZooms: [Int] = [2, 3, 4]
+
+    static let loupeSizes: [(name: String, diameter: CGFloat)] = [
+        (L.sizeSmall, 260),
+        (L.sizeMedium, 400),
+        (L.sizeLarge, 600),
+    ]
+
+    static let pointerSizes: [PointerSize] = [
+        PointerSize(name: L.sizeSmall, dot: 14, halo: 56),
+        PointerSize(name: L.sizeMedium, dot: 22, halo: 84),
+        PointerSize(name: L.sizeLarge, dot: 34, halo: 124),
+    ]
+
     private init() {
         defaults.register(defaults: [
             Key.fadeDelay: 3.0,
             Key.colorIndex: 0,
             Key.lineWidth: 6.0,
             Key.transparency: 0,
+            Key.pointerSize: 1,
+            Key.loupeZoom: 2,
+            Key.loupeDiameter: 400.0,
         ])
+    }
+
+    /// Global shortcut that toggles drawing mode.
+    var shortcut: Shortcut {
+        get {
+            guard let key = defaults.string(forKey: Key.shortcutKeyEquivalent), !key.isEmpty,
+                  let keyCode = UInt32(exactly: defaults.integer(forKey: Key.shortcutKeyCode)),
+                  let modifiers = UInt32(exactly: defaults.integer(forKey: Key.shortcutModifiers)) else { return .default }
+            return Shortcut(keyCode: keyCode, modifiers: modifiers, keyEquivalent: key)
+        }
+        set {
+            defaults.set(Int(newValue.keyCode), forKey: Key.shortcutKeyCode)
+            defaults.set(Int(newValue.modifiers), forKey: Key.shortcutModifiers)
+            defaults.set(newValue.keyEquivalent, forKey: Key.shortcutKeyEquivalent)
+        }
+    }
+
+    var pointerStyle: Pointer.Style {
+        get { Pointer.Style(rawValue: defaults.integer(forKey: Key.pointerStyle)) ?? .laser }
+        set { defaults.set(newValue.rawValue, forKey: Key.pointerStyle) }
+    }
+
+    var pointerSizeIndex: Int {
+        get {
+            let i = defaults.integer(forKey: Key.pointerSize)
+            return Self.pointerSizes.indices.contains(i) ? i : 1
+        }
+        set { defaults.set(newValue, forKey: Key.pointerSize) }
+    }
+
+    var pointerSize: PointerSize { Self.pointerSizes[pointerSizeIndex] }
+
+    var loupeZoom: Int {
+        get {
+            let v = defaults.integer(forKey: Key.loupeZoom)
+            return Self.loupeZooms.contains(v) ? v : Self.loupeZooms[0]
+        }
+        set { defaults.set(newValue, forKey: Key.loupeZoom) }
+    }
+
+    /// Selects the next zoom level, wrapping around.
+    func selectNextLoupeZoom() {
+        let index = Self.loupeZooms.firstIndex(of: loupeZoom) ?? 0
+        loupeZoom = Self.loupeZooms[(index + 1) % Self.loupeZooms.count]
+    }
+
+    var loupeDiameter: CGFloat {
+        get {
+            let v = CGFloat(defaults.double(forKey: Key.loupeDiameter))
+            return Self.loupeSizes.contains { $0.diameter == v } ? v : Self.loupeSizes[1].diameter
+        }
+        set { defaults.set(Double(newValue), forKey: Key.loupeDiameter) }
     }
 
     /// Gjennomsiktighet for nye streker, i prosent.
@@ -89,6 +172,21 @@ final class Settings {
     }
 
     var color: NSColor { Self.colors[colorIndex].color }
+    var colorName: String { Self.colors[colorIndex].name }
+
+    private var lineWidthIndex: Int { Self.lineWidths.firstIndex { $0.width == lineWidth } ?? 0 }
+    var lineWidthName: String { Self.lineWidths[lineWidthIndex].name }
+
+    /// Selects the next color, wrapping around. The toolbar redraws on the notification.
+    func selectNextColor() {
+        colorIndex = (colorIndex + 1) % Self.colors.count
+        NotificationCenter.default.post(name: .brushtasticToolChanged, object: nil)
+    }
+
+    func selectNextLineWidth() {
+        lineWidth = Self.lineWidths[(lineWidthIndex + 1) % Self.lineWidths.count].width
+        NotificationCenter.default.post(name: .brushtasticToolChanged, object: nil)
+    }
 
     var lineWidth: CGFloat {
         get { CGFloat(defaults.double(forKey: Key.lineWidth)) }

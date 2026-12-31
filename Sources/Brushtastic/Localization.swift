@@ -23,14 +23,41 @@ struct L10n {
     let launchAtLogin: String
     let launchAtLoginPending: String
     let launchAtLoginError: String
-    let hintExit: String
+    let hintExit: (String) -> String
     let hintShift: String
     let quit: String
+    let settings: String
+    let settingsTitle: String
+    let shortcutLabel: String
+    let shortcutRecording: String
+    let shortcutHint: String
+    let shortcutNeedsModifier: String
+    let shortcutRejected: String
+    let shortcutReserved: String
+    let reset: String
+    let moreOptions: String
 
     let toolFreehand: String
     let toolEllipse: String
     let toolRectangle: String
     let toolLine: String
+    let toolArrow: String
+    let toolUndo: String
+    let undoLast: String
+
+    let loupe: String
+    let showLoupe: String
+    let drawingOptions: String
+    let loupeOptions: String
+    let nextZoom: String
+    let loupeError: String
+    let showPointer: String
+    let pointerOptions: String
+    let pointerLaser: String
+    let pointerHalo: String
+    let sizeSmall: String
+    let sizeMedium: String
+    let sizeLarge: String
 
     let colorRed: String
     let colorYellow: String
@@ -55,7 +82,7 @@ struct L10n {
         screenshotError: "Kunne ikke ta skjermbilde",
         toolScreenshot: "Skjermbilde",
         screenAccessTitle: "Brushtastic trenger tilgang til skjermopptak",
-        screenAccessText: "Skru på Brushtastic under Personvern og sikkerhet → Skjerm- og systemlydopptak i Systeminnstillinger. Avslutt og åpne Brushtastic igjen etterpå.",
+        screenAccessText: "Skru på Brushtastic under Personvern og sikkerhet → Skjerm- og systemlydopptak i Systeminnstillinger. Avslutt og åpne Brushtastic igjen etterpå. Hvis Brushtastic allerede er på, fjern den fra listen med − og prøv på nytt. Lyd tas ikke opp.",
         openSystemSettings: "Åpne Systeminnstillinger",
         cancel: "Avbryt",
         fadeNever: "Fader aldri ut",
@@ -67,13 +94,39 @@ struct L10n {
         launchAtLogin: "Start ved innlogging",
         launchAtLoginPending: "Start ved innlogging (venter på godkjenning)",
         launchAtLoginError: "Kunne ikke endre oppstart ved innlogging",
-        hintExit: "Esc eller ⌃⌥D avslutter · høyreklikk visker",
-        hintShift: "Hold ⇧ for perfekt sirkel/kvadrat og 45° strek",
+        hintExit: { "Esc eller \($0) avslutter · høyreklikk visker" },
+        hintShift: "Hold ⇧ for perfekt sirkel/kvadrat og 45° strek/pil",
         quit: "Avslutt Brushtastic",
+        settings: "Innstillinger…",
+        settingsTitle: "Brushtastic-innstillinger",
+        shortcutLabel: "Start/stopp tegning:",
+        shortcutRecording: "Trykk hurtigtast…",
+        shortcutHint: "Klikk på hurtigtasten og trykk den nye kombinasjonen. Esc avbryter. Åpne Brushtastic på nytt for å vise dette vinduet når menylinjeikonet er skjult.",
+        shortcutNeedsModifier: "Bruk minst én av ⌘, ⌃ eller ⌥ (eller en funksjonstast).",
+        shortcutRejected: "macOS avviste hurtigtasten. Den kan være i bruk av systemet.",
+        shortcutReserved: "Hurtigtasten brukes allerede til lupen eller musepekeren i Brushtastic.",
+        reset: "Tilbakestill",
+        moreOptions: "Flere valg…",
         toolFreehand: "Frihånd",
         toolEllipse: "Sirkel",
         toolRectangle: "Firkant",
         toolLine: "Rett strek",
+        toolArrow: "Pil",
+        toolUndo: "Angre",
+        undoLast: "Angre siste strek",
+        loupe: "Lupe",
+        showLoupe: "Vis lupe",
+        drawingOptions: "Tegnevalg",
+        loupeOptions: "Lupevalg",
+        nextZoom: "Neste zoomnivå",
+        loupeError: "Kunne ikke vise lupen",
+        showPointer: "Fremhev musepekeren",
+        pointerOptions: "Pekervalg",
+        pointerLaser: "Laserpeker",
+        pointerHalo: "Lyssirkel",
+        sizeSmall: "Liten",
+        sizeMedium: "Middels",
+        sizeLarge: "Stor",
         colorRed: "Rød",
         colorYellow: "Gul",
         colorGreen: "Grønn",
@@ -95,7 +148,7 @@ struct L10n {
         screenshotError: "Could not take screenshot",
         toolScreenshot: "Screenshot",
         screenAccessTitle: "Brushtastic needs Screen Recording access",
-        screenAccessText: "Turn on Brushtastic under Privacy & Security → Screen & System Audio Recording in System Settings, then quit and reopen Brushtastic.",
+        screenAccessText: "Turn on Brushtastic under Privacy & Security → Screen & System Audio Recording in System Settings, then quit and reopen Brushtastic. If Brushtastic is already on, remove it from the list with − and try again. No audio is recorded.",
         openSystemSettings: "Open System Settings",
         cancel: "Cancel",
         fadeNever: "Never fade out",
@@ -107,13 +160,39 @@ struct L10n {
         launchAtLogin: "Launch at Login",
         launchAtLoginPending: "Launch at Login (awaiting approval)",
         launchAtLoginError: "Could not change Launch at Login",
-        hintExit: "Esc or ⌃⌥D exits · right-click clears",
-        hintShift: "Hold ⇧ for perfect circle/square and 45° lines",
+        hintExit: { "Esc or \($0) exits · right-click clears" },
+        hintShift: "Hold ⇧ for perfect circle/square and 45° lines/arrows",
         quit: "Quit Brushtastic",
+        settings: "Settings…",
+        settingsTitle: "Brushtastic Settings",
+        shortcutLabel: "Start / stop drawing:",
+        shortcutRecording: "Press shortcut…",
+        shortcutHint: "Click the shortcut, then press the new combination. Esc cancels. Open Brushtastic again to show this window when the menu bar icon is hidden.",
+        shortcutNeedsModifier: "Use at least one of ⌘, ⌃ or ⌥ (or a function key).",
+        shortcutRejected: "macOS rejected the shortcut. The system may already use it.",
+        shortcutReserved: "Brushtastic already uses this shortcut for the loupe or the pointer.",
+        reset: "Reset",
+        moreOptions: "More Options…",
         toolFreehand: "Freehand",
         toolEllipse: "Circle",
         toolRectangle: "Rectangle",
         toolLine: "Straight Line",
+        toolArrow: "Arrow",
+        toolUndo: "Undo",
+        undoLast: "Undo Last Stroke",
+        loupe: "Loupe",
+        showLoupe: "Show Loupe",
+        drawingOptions: "Drawing Options",
+        loupeOptions: "Loupe Options",
+        nextZoom: "Next Zoom Level",
+        loupeError: "Could not show the loupe",
+        showPointer: "Highlight Pointer",
+        pointerOptions: "Pointer Options",
+        pointerLaser: "Laser",
+        pointerHalo: "Halo",
+        sizeSmall: "Small",
+        sizeMedium: "Medium",
+        sizeLarge: "Large",
         colorRed: "Red",
         colorYellow: "Yellow",
         colorGreen: "Green",

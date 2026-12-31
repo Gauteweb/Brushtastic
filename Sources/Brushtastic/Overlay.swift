@@ -2,7 +2,10 @@ import AppKit
 
 /// Gjennomsiktig, kantløst panel som dekker én skjerm.
 final class OverlayPanel: NSPanel {
+    private let displayID: CGDirectDisplayID?
+
     init(screen: NSScreen, store: StrokeStore, selection: ScreenshotSelection) {
+        displayID = screen.displayID
         super.init(contentRect: screen.frame,
                    styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered,
@@ -26,6 +29,28 @@ final class OverlayPanel: NSPanel {
         initialFirstResponder = view
         makeFirstResponder(view)
         setFrame(screen.frame, display: false)
+
+        for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification, NSWindow.didChangeScreenNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(pinToScreen), name: name, object: self)
+        }
+    }
+
+    /// The screen this panel covers, looked up by display ID because `NSWindow.screen`
+    /// follows the window when something moves it.
+    var targetScreen: NSScreen? {
+        NSScreen.screens.first { $0.displayID == displayID }
+    }
+
+    /// Restores the full-screen frame. macOS has been seen moving the panel up by the height of
+    /// the Dock, which pushed the toolbar behind the menu bar and the notch.
+    @objc func pinToScreen() {
+        guard let target = targetScreen?.frame, frame != target else { return }
+        setFrame(target, display: true)
+    }
+
+    /// The panel covers the menu bar and the Dock on purpose, so AppKit must not move it.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        frameRect
     }
 
     var overlayView: OverlayView { contentView as! OverlayView }
@@ -55,6 +80,8 @@ final class OverlayView: NSView {
     private let store: StrokeStore
     private let selection: ScreenshotSelection
     var drawingMode = false { didSet { modeChanged() } }
+    /// The loupe is showing; the toolbar marks its key as selected.
+    var loupeActive = false { didSet { needsDisplay = true } }
     /// Brukeren velger utsnitt til skjermbilde.
     var selecting = false { didSet { modeChanged() } }
 
@@ -160,7 +187,7 @@ final class OverlayView: NSView {
         }
         if drawingMode,
            event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
-           let chars = event.charactersIgnoringModifiers {
+           let chars = event.charactersIgnoringModifiers?.lowercased() {
             if let tool = Tool(key: chars) {
                 if store.current != nil { store.end() }
                 Settings.shared.tool = tool
@@ -171,8 +198,26 @@ final class OverlayView: NSView {
                 NotificationCenter.default.post(name: .brushtasticTakeScreenshot, object: nil)
                 return
             }
+            switch chars {
+            case Tool.colorKey: Settings.shared.selectNextColor(); return
+            case Tool.widthKey: Settings.shared.selectNextLineWidth(); return
+            case Tool.undoKey: store.undo(); return
+            case Tool.loupeKey: NotificationCenter.default.post(name: .brushtasticToggleLoupe, object: nil); return
+            default: break
+            }
         }
         super.keyDown(with: event)
+    }
+
+    /// ⌘Z removes the last stroke, like the plain Z key.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if drawingMode,
+           event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command,
+           event.charactersIgnoringModifiers?.lowercased() == Tool.undoKey {
+            store.undo()
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
     }
 
     // MARK: Rendering
@@ -214,7 +259,11 @@ final class OverlayView: NSView {
             let alpha = stroke.alpha(at: now, delay: delay, duration: duration)
             guard alpha > 0 else { continue }
 
-            let path = stroke.path { Self.path(for: $0.tool, points: $0.points, constrained: $0.constrained) }
+            let path = stroke.path {
+                let path = Self.path(for: $0.tool, points: $0.points, constrained: $0.constrained)
+                if $0.tool == .arrow { Self.appendArrowHead(to: path, length: Stroke.arrowHeadLength(width: $0.width)) }
+                return path
+            }
             path.lineWidth = stroke.width
             path.lineCapStyle = .round
             path.lineJoinStyle = .round
@@ -276,16 +325,26 @@ final class OverlayView: NSView {
         let font = NSFont.systemFont(ofSize: 13, weight: .medium)
         let keyFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
 
-        struct Segment { let key: NSAttributedString; let label: NSAttributedString; let selected: Bool; let width: CGFloat }
+        struct Segment {
+            let key: NSAttributedString; let label: NSAttributedString; let selected: Bool
+            let swatch: NSColor?; let width: CGFloat
+        }
+        let swatchWidth: CGFloat = 16
         // Verktøyene, pluss skjermbilde på tast 5 (en handling, aldri «valgt»).
-        let entries = Tool.allCases.map { (key: $0.key, name: $0.name, selected: $0 == current) }
-            + [(key: Tool.screenshotKey, name: L.toolScreenshot, selected: false)]
-        let segments: [Segment] = entries.map { entry in
+        // After them: the current color and line width, undo and the loupe, each with its key.
+        let entries: [(key: String, name: String, selected: Bool, swatch: NSColor?)] =
+            Tool.allCases.map { (key: $0.key, name: $0.name, selected: $0 == current, swatch: nil) }
+            + [(key: Tool.screenshotKey, name: L.toolScreenshot, selected: false, swatch: nil)]
+            + [(key: Tool.colorKey, name: Settings.shared.colorName, selected: false, swatch: Settings.shared.color),
+               (key: Tool.widthKey, name: Settings.shared.lineWidthName, selected: false, swatch: nil),
+               (key: Tool.undoKey, name: L.toolUndo, selected: false, swatch: nil),
+               (key: Tool.loupeKey, name: L.loupe, selected: loupeActive, swatch: nil)]
+        let segments: [Segment] = entries.sorted { $0.key < $1.key }.map { entry in
             let color: NSColor = entry.selected ? .white : NSColor.white.withAlphaComponent(0.75)
-            let key = NSAttributedString(string: entry.key, attributes: [.font: keyFont, .foregroundColor: color])
+            let key = NSAttributedString(string: entry.key.uppercased(), attributes: [.font: keyFont, .foregroundColor: color])
             let label = NSAttributedString(string: entry.name, attributes: [.font: font, .foregroundColor: color])
-            return Segment(key: key, label: label, selected: entry.selected,
-                           width: 10 + 18 + 6 + ceil(label.size().width) + 12)
+            return Segment(key: key, label: label, selected: entry.selected, swatch: entry.swatch,
+                           width: 10 + 18 + 6 + (entry.swatch == nil ? 0 : swatchWidth) + ceil(label.size().width) + 12)
         }
 
         let height: CGFloat = 32
@@ -293,13 +352,17 @@ final class OverlayView: NSView {
         let totalWidth = segments.reduce(0) { $0 + $1.width } + padding * 2
 
         // Plasser under menylinjen (og en eventuell notch).
+        // Measured from the screen, not from the view, so the bar stays below the notch
+        // even if the panel is not aligned with the screen.
+        guard let window else { return }
+        let screen = (window as? OverlayPanel)?.targetScreen ?? window.screen
+        let screenFrame = screen?.frame ?? window.frame
         var topInset: CGFloat = 24
-        if let screen = window?.screen {
-            topInset = max(topInset, screen.frame.maxY - screen.visibleFrame.maxY)
-            if #available(macOS 12.0, *) { topInset = max(topInset, screen.safeAreaInsets.top) }
+        if let screen {
+            topInset = max(topInset, screen.frame.maxY - screen.visibleFrame.maxY, screen.safeAreaInsets.top)
         }
-        let bar = CGRect(x: (bounds.width - totalWidth) / 2,
-                         y: bounds.maxY - topInset - 12 - height,
+        let bar = CGRect(x: screenFrame.midX - window.frame.minX - totalWidth / 2,
+                         y: screenFrame.maxY - window.frame.minY - topInset - 12 - height,
                          width: totalWidth, height: height)
 
         NSColor.black.withAlphaComponent(0.72).setFill()
@@ -320,8 +383,18 @@ final class OverlayView: NSView {
             let ks = seg.key.size()
             seg.key.draw(at: CGPoint(x: keyBox.midX - ks.width / 2, y: keyBox.midY - ks.height / 2))
 
+            var labelX = keyBox.maxX + 6
+            if let swatch = seg.swatch {
+                let dot = NSBezierPath(ovalIn: CGRect(x: labelX, y: segRect.midY - 5.5, width: 11, height: 11))
+                swatch.setFill()
+                dot.fill()
+                NSColor.white.withAlphaComponent(0.6).setStroke()
+                dot.lineWidth = 1
+                dot.stroke()
+                labelX += swatchWidth
+            }
             let ls = seg.label.size()
-            seg.label.draw(at: CGPoint(x: keyBox.maxX + 6, y: segRect.midY - ls.height / 2))
+            seg.label.draw(at: CGPoint(x: labelX, y: segRect.midY - ls.height / 2))
             x += seg.width
         }
     }
@@ -336,13 +409,31 @@ final class OverlayView: NSView {
             guard points.count == 2 else { return NSBezierPath() }
             let rect = shapeRect(from: points[0], to: points[1], square: constrained)
             return tool == .ellipse ? NSBezierPath(ovalIn: rect) : NSBezierPath(rect: rect)
-        case .line:
+        case .line, .arrow:
             guard points.count == 2 else { return NSBezierPath() }
             let end = constrained ? snapped45(from: points[0], to: points[1]) : points[1]
             let path = NSBezierPath()
             path.move(to: points[0])
             path.line(to: end)
             return path
+        }
+    }
+
+    /// Adds the two head strokes at the end of a line path. They are part of the same path,
+    /// so a translucent arrow is stroked in one operation like every other shape.
+    private static func appendArrowHead(to path: NSBezierPath, length: CGFloat) {
+        guard path.elementCount == 2 else { return }
+        var points = [NSPoint](repeating: .zero, count: 3)
+        path.element(at: 0, associatedPoints: &points)
+        let start = points[0]
+        path.element(at: 1, associatedPoints: &points)
+        let end = points[0]
+        guard hypot(end.x - start.x, end.y - start.y) > 0 else { return }
+        let angle = atan2(end.y - start.y, end.x - start.x)
+        for side in [-1.0, 1.0] {
+            let a = angle + .pi + side * .pi / 7
+            path.move(to: CGPoint(x: end.x + cos(a) * length, y: end.y + sin(a) * length))
+            path.line(to: end)
         }
     }
 
@@ -390,6 +481,12 @@ final class OverlayView: NSView {
         }
         path.line(to: pts[pts.count - 1])
         return path
+    }
+}
+
+extension NSScreen {
+    var displayID: CGDirectDisplayID? {
+        deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
     }
 }
 

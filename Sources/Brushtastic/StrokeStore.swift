@@ -5,13 +5,13 @@ import AppKit
 final class Stroke {
     let tool: Tool
     /// Frihånd: alle punktene. Figurer: [startpunkt, sluttpunkt].
-    var points: [CGPoint]
+    var points: [CGPoint] { didSet { resetCache() } }
     let color: NSColor
     let width: CGFloat
     /// Dekkevne valgt da streken ble startet (1 = helt dekkende).
     let opacity: CGFloat
     /// Shift holdt inne: sirkel/kvadrat med like sider, rett strek låst til 45°-vinkler.
-    var constrained = false
+    var constrained = false { didSet { if constrained != oldValue { resetCache() } } }
     /// Settes når musknappen slippes; uttoningen starter først etter dette.
     var finishedAt: CFTimeInterval?
 
@@ -21,6 +21,30 @@ final class Stroke {
         self.color = color
         self.width = width
         self.opacity = opacity
+    }
+
+    private var cachedPath: NSBezierPath?
+    private var cachedBounds: CGRect?
+
+    private func resetCache() {
+        cachedPath = nil
+        cachedBounds = nil
+    }
+
+    /// `bounds`, computed once per change.
+    var drawnBounds: CGRect {
+        if let cachedBounds { return cachedBounds }
+        let b = bounds
+        cachedBounds = b
+        return b
+    }
+
+    /// The path in global coordinates, built once per change and used on every screen.
+    func path(_ build: (Stroke) -> NSBezierPath) -> NSBezierPath {
+        if let cachedPath { return cachedPath }
+        let p = build(self)
+        cachedPath = p
+        return p
     }
 
     var bounds: CGRect {
@@ -33,7 +57,9 @@ final class Stroke {
         var r = CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
         if constrained, tool != .freehand {
             // Låst figur kan gå litt utenfor punktene; ta med hele kvadratet rundt startpunktet.
-            let side = max(r.width, r.height)
+            // Only these two get equal sides. A snapped line keeps its length, which can exceed both sides.
+            let square = tool == .ellipse || tool == .rectangle
+            let side = square ? max(r.width, r.height) : hypot(r.width, r.height)
             r = CGRect(x: first.x - side, y: first.y - side, width: side * 2, height: side * 2)
         }
         return r.insetBy(dx: -width, dy: -width)
@@ -66,19 +92,24 @@ final class StrokeStore {
 
     /// Kalles når noe må tegnes på nytt.
     var onChange: (() -> Void)?
+    /// Called when only part of the screen must be redrawn (global coordinates).
+    var onPartialChange: ((CGRect) -> Void)?
 
     func begin(at point: CGPoint, constrained: Bool) {
+        // A mouse-up can be lost, for example when the screens change. Without this the old stroke never fades.
+        end()
         let s = Stroke(tool: Settings.shared.tool, start: point,
                        color: Settings.shared.color, width: Settings.shared.lineWidth,
                        opacity: Settings.shared.opacity)
         s.constrained = constrained
         strokes.append(s)
         current = s
-        onChange?()
+        onPartialChange?(s.drawnBounds)
     }
 
     func append(_ point: CGPoint, constrained: Bool) {
         guard let current else { return }
+        let before = current.tool == .freehand ? nil : current.drawnBounds
         current.constrained = constrained
         if current.tool == .freehand {
             if let last = current.points.last, hypot(last.x - point.x, last.y - point.y) < 0.75 { return }
@@ -87,7 +118,14 @@ final class StrokeStore {
             // Figurer: bare sluttpunktet følger musa.
             current.points[1] = point
         }
-        onChange?()
+        if let before {
+            onPartialChange?(before.union(current.drawnBounds))
+        } else {
+            // A new point changes the smoothed line only from the third last point.
+            let tail = current.points.suffix(4)
+            let rect = tail.reduce(CGRect.null) { $0.union(CGRect(origin: $1, size: .zero)) }
+            onPartialChange?(rect.insetBy(dx: -current.width, dy: -current.width))
+        }
     }
 
     func end() {
@@ -99,7 +137,7 @@ final class StrokeStore {
             current.finishedAt = now
             startTimerIfNeeded()
         }
-        onChange?()
+        onPartialChange?(current.drawnBounds)
     }
 
     func clear() {
@@ -123,6 +161,13 @@ final class StrokeStore {
         onChange?()
     }
 
+    /// The delay changed, so the timer that waits for the first stroke must be set again.
+    func fadeDelayChanged() {
+        stopTimer()
+        startTimerIfNeeded()
+        onChange?()
+    }
+
     /// Fryser uttoningen: strekene blir stående akkurat som de er til `resumeFading()` kalles.
     func pauseFading() {
         guard pausedAt == nil else { return }
@@ -143,7 +188,10 @@ final class StrokeStore {
     private func startTimerIfNeeded() {
         // Ingen animasjon trengs når strekene aldri fader, eller mens uttoningen er på pause.
         guard timer == nil, pausedAt == nil, !Settings.shared.neverFades else { return }
-        let t = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in self?.tick() }
+        guard let first = strokes.compactMap(\.finishedAt).min() else { return }
+        // One timer until the first stroke starts to fade, then 60 per second while fading.
+        let wait = first + Settings.shared.fadeDelay - now
+        let t = Timer(timeInterval: wait > 0 ? wait : 1.0 / 60.0, repeats: wait <= 0) { [weak self] _ in self?.tick() }
         // .common slik at animasjonen fortsetter mens menyen er åpen.
         RunLoop.main.add(t, forMode: .common)
         timer = t
@@ -159,15 +207,18 @@ final class StrokeStore {
         let now = self.now
         let delay = Settings.shared.fadeDelay
         let duration = Settings.fadeDuration
-        let before = strokes.count
-        strokes.removeAll { $0.finishedAt != nil && $0.alpha(at: now, delay: delay, duration: duration) <= 0 }
-
-        let anyFading = strokes.contains { s in
+        let fading = strokes.filter { s in
             guard let f = s.finishedAt else { return false }
             return now - f >= delay
         }
-        if anyFading || strokes.count != before { onChange?() }
+        strokes.removeAll { $0.finishedAt != nil && $0.alpha(at: now, delay: delay, duration: duration) <= 0 }
+        fading.forEach { onPartialChange?($0.drawnBounds) }
 
-        if !strokes.contains(where: { $0.finishedAt != nil }) { stopTimer() }
+        let stillFading = fading.contains { $0.alpha(at: now, delay: delay, duration: duration) > 0 }
+        let waited = timer?.timeInterval == 0
+        if !stillFading || waited {
+            stopTimer()
+            startTimerIfNeeded()
+        }
     }
 }

@@ -179,8 +179,11 @@ final class OverlayView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let window else { return }
+        let dirtyRect = dirtyRect.intersection(bounds)
+        // The tint is translucent and must not be added again outside the part being redrawn.
+        dirtyRect.clip()
         NSColor.clear.set()
-        dirtyRect.fill()
+        dirtyRect.fill(using: .copy)
 
         if drawingMode {
             // Svak indikasjon på at tegnemodus er på.
@@ -198,15 +201,20 @@ final class OverlayView: NSView {
         let now = store.now
         let delay = Settings.shared.fadeDelay
         let duration = Settings.fadeDuration
-        let visibleScreenRect = window.frame
+        let dirtyScreenRect = dirtyRect.offsetBy(dx: origin.x, dy: origin.y)
+
+        // The paths are in global coordinates.
+        NSGraphicsContext.saveGraphicsState()
+        let toLocal = NSAffineTransform()
+        toLocal.translateX(by: -origin.x, yBy: -origin.y)
+        toLocal.concat()
 
         for stroke in store.strokes {
-            guard stroke.bounds.intersects(visibleScreenRect) else { continue }
+            guard stroke.drawnBounds.intersects(dirtyScreenRect) else { continue }
             let alpha = stroke.alpha(at: now, delay: delay, duration: duration)
             guard alpha > 0 else { continue }
 
-            let local = stroke.points.map { CGPoint(x: $0.x - origin.x, y: $0.y - origin.y) }
-            let path = Self.path(for: stroke.tool, points: local, constrained: stroke.constrained)
+            let path = stroke.path { Self.path(for: $0.tool, points: $0.points, constrained: $0.constrained) }
             path.lineWidth = stroke.width
             path.lineCapStyle = .round
             path.lineJoinStyle = .round
@@ -216,7 +224,19 @@ final class OverlayView: NSView {
             path.stroke()
         }
 
-        if drawingMode { drawToolBar() }
+        NSGraphicsContext.restoreGraphicsState()
+
+        if drawingMode, dirtyRect.maxY > bounds.maxY - Self.toolBarZone { drawToolBar() }
+    }
+
+    /// Height at the top of the screen that includes the toolbar, also below a notch.
+    private static let toolBarZone: CGFloat = 160
+
+    /// Redraws `rect` (global coordinates) if this screen shows any of it.
+    func redraw(_ rect: CGRect) {
+        guard let window else { return }
+        let local = rect.offsetBy(dx: -window.frame.minX, dy: -window.frame.minY).insetBy(dx: -2, dy: -2).integral
+        if local.intersects(bounds) { setNeedsDisplay(local.intersection(bounds)) }
     }
 
     // MARK: Utsnitt til skjermbilde

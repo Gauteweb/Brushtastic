@@ -92,16 +92,28 @@ enum Screenshotter {
         return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
     }
 
+    struct Encoded {
+        let png: Data?
+        let tiff: Data?
+    }
+
+    /// Encodes away from the main thread; a 4K image takes long enough to be noticed.
+    static func encode(_ image: CGImage) async -> Encoded {
+        await Task.detached(priority: .userInitiated) {
+            let rep = NSBitmapImageRep(cgImage: image)
+            return Encoded(png: rep.representation(using: .png, properties: [:]), tiff: rep.tiffRepresentation)
+        }.value
+    }
+
     /// Legger bildet på utklippstavla som PNG (og TIFF for eldre apper).
-    static func copyToClipboard(_ image: CGImage) {
-        let rep = NSBitmapImageRep(cgImage: image)
+    static func copyToClipboard(_ image: Encoded) {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.declareTypes([.png, .tiff], owner: nil)
-        if let png = rep.representation(using: .png, properties: [:]) {
+        if let png = image.png {
             pasteboard.setData(png, forType: .png)
         }
-        if let tiff = rep.tiffRepresentation {
+        if let tiff = image.tiff {
             pasteboard.setData(tiff, forType: .tiff)
         }
     }

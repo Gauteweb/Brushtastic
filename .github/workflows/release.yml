@@ -19,82 +19,92 @@ on:
         description: "Existing tag to release, e.g. v1.0.1"
         required: true
 
+# The jobs that run code from the repository or Homebrew have a read-only token and no secrets.
+# Only the last job can publish, and it runs after the formula has been tested.
 permissions:
-  contents: write
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+  FORMULA: brushtastic
 
 jobs:
-  release:
+  build:
     runs-on: macos-latest
-    env:
-      TAG: ${{ inputs.tag || github.ref_name }}
-      GH_TOKEN: ${{ github.token }}
-      FORMULA: brushtastic
-      HOMEBREW_NO_AUTO_UPDATE: "1"
-      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - name: Check out the tag
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ env.TAG }}
+          persist-credentials: false
 
       - name: Check that the version in build.sh matches the tag
+        id: version
         run: |
           VERSION=$(sed -n 's/^VERSION="\([^"]*\)".*$/\1/p' build.sh)
           if [ "v$VERSION" != "$TAG" ]; then
             echo "::error::build.sh has VERSION=\"$VERSION\", but the tag is $TAG"
             exit 1
           fi
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Build
         run: |
           ./build.sh
           ditto -c -k --sequesterRsrc --keepParent build/Brushtastic.app build/Brushtastic.zip
 
-      - name: Create GitHub release
+      - name: Check the minimum macOS version of the binary
         run: |
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "Release $TAG already exists"
-            # Attach the app only if the release does not have it yet.
-            if ! gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx Brushtastic.zip; then
-              gh release upload "$TAG" build/Brushtastic.zip
-            fi
-          else
-            gh release create "$TAG" build/Brushtastic.zip --verify-tag --generate-notes \
-              --title "Brushtastic $VERSION"
+          PLIST=$(plutil -extract LSMinimumSystemVersion raw build/Brushtastic.app/Contents/Info.plist)
+          BINARY=$(otool -l build/Brushtastic.app/Contents/MacOS/Brushtastic | awk '$1 == "minos" { print $2 }')
+          if [ "$PLIST" != "$BINARY" ]; then
+            echo "::error::Info.plist has macOS $PLIST, but the binary requires $BINARY"
+            exit 1
           fi
 
-      - name: Compute checksum of the source archive
-        run: |
-          URL="https://github.com/${{ github.repository }}/archive/refs/tags/$TAG.tar.gz"
-          SHA=$(curl -fsSL "$URL" | shasum -a 256 | cut -d' ' -f1)
-          echo "URL=$URL" >> "$GITHUB_ENV"
-          echo "SHA=$SHA" >> "$GITHUB_ENV"
-          echo "$URL"
-          echo "sha256 $SHA"
+      - name: Keep the app for the publish job
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: app
+          path: build/Brushtastic.zip
+          if-no-files-found: error
 
+  formula:
+    needs: build
+    runs-on: macos-latest
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+    steps:
       - name: Check out the Homebrew tap
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           repository: Gauteweb/homebrew-tap
-          ssh-key: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
           path: tap
+          persist-credentials: false
 
       - name: Update the formula
         working-directory: tap
         run: |
+          URL="https://github.com/$GITHUB_REPOSITORY/archive/refs/tags/$TAG.tar.gz"
+          SHA=$(curl -fsSL "$URL" | shasum -a 256 | cut -d' ' -f1)
+          echo "$URL"
+          echo "sha256 $SHA"
           sed -i '' -E \
             -e "s|^  url \".*\"|  url \"$URL\"|" \
             -e "s|^  sha256 \".*\"|  sha256 \"$SHA\"|" \
             "Formula/$FORMULA.rb"
           git diff
-          if git diff --quiet; then
-            echo "CHANGED=false" >> "$GITHUB_ENV"
-          else
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git commit -am "$FORMULA $VERSION"
-            echo "CHANGED=true" >> "$GITHUB_ENV"
+          # brew tap clones the repository, so the change must be committed here to be tested.
+          if ! git diff --quiet; then
+            git -c user.name=ci -c user.email=ci@localhost commit -qam "$FORMULA $VERSION"
           fi
 
       - name: Install and test the updated formula
@@ -104,7 +114,58 @@ jobs:
           brew test "gauteweb/tap/$FORMULA"
           brew audit --strict "gauteweb/tap/$FORMULA"
 
+      - name: Keep the formula for the publish job
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: formula
+          path: tap/Formula/brushtastic.rb
+          if-no-files-found: error
+
+  publish:
+    needs: [build, formula]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - name: Get the app and the formula
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          path: artifacts
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists"
+            # Attach the app only if the release does not have it yet.
+            if ! gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx Brushtastic.zip; then
+              gh release upload "$TAG" artifacts/app/Brushtastic.zip
+            fi
+          else
+            gh release create "$TAG" artifacts/app/Brushtastic.zip --verify-tag --generate-notes \
+              --title "Brushtastic $VERSION"
+          fi
+
+      - name: Check out the Homebrew tap
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: Gauteweb/homebrew-tap
+          ssh-key: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+          path: tap
+
       - name: Push the formula update
-        if: env.CHANGED == 'true'
         working-directory: tap
-        run: git push
+        run: |
+          cp ../artifacts/formula/brushtastic.rb "Formula/$FORMULA.rb"
+          if git diff --quiet; then
+            echo "The formula is already up to date"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "$FORMULA $VERSION"
+          git push
